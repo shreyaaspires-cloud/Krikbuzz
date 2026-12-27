@@ -296,6 +296,16 @@ function LivePanel({ onAsk, offline }: { onAsk: () => void; offline: boolean }) 
         </section>
       )}
 
+      {/* Free hit notice (restored from previous UI version) */}
+      {snapshot.free_hit && (
+        <div
+          className="rounded-xl border border-warn/30 bg-warnbg px-3.5 py-2 text-xs font-semibold text-warn"
+          role="status"
+        >
+          Free hit active — wickets are suppressed on this delivery.
+        </div>
+      )}
+
       {/* Last over / This over row with flat chips */}
       <section aria-label={overLabel}>
         <div className="flex items-baseline justify-between gap-2">
@@ -422,6 +432,7 @@ function ScorecardPanel() {
           <p className="text-xs text-muted tnum">
             {card.total.overs} ov · CRR {card.total.run_rate.toFixed(2)}
             {card.total.target !== null ? ` · Target ${card.total.target}` : ''}
+            {card.total.required_rate !== null ? ` · RRR ${card.total.required_rate.toFixed(2)}` : ''}
           </p>
         </div>
         <span className="score-display text-2xl text-accent">
@@ -537,6 +548,10 @@ function CommentaryPanel() {
     () => (filter === 'key' ? allBalls.filter((b) => b.wicket || b.runs_bat === 4 || b.runs_bat === 6) : allBalls),
     [allBalls, filter],
   );
+  const aiCount = useMemo(
+    () => allBalls.filter((b) => b.commentary_status === 'ai').length,
+    [allBalls],
+  );
 
   if (allBalls.length === 0) {
     return (
@@ -551,6 +566,7 @@ function CommentaryPanel() {
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-xs text-muted tnum">
           Innings {snapshot.innings} · {allBalls.length} deliveries
+          {aiCount > 0 ? ` · ${aiCount} AI` : ' · Fact-based feed'}
         </span>
         <div className="inline-flex rounded-full border border-line bg-card2 p-0.5" role="group" aria-label="Filter commentary">
           {(
@@ -779,6 +795,26 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
     }
   }, [state.chat.length, nearBottom]);
 
+  async function reconcileSentMessage(trimmed: string): Promise<boolean> {
+    if (!user) return false;
+    try {
+      const history = await apiClient.chat(matchId);
+      const now = Date.now();
+      const found = [...history.messages].reverse().find((m) => {
+        if (m.user_id !== user.id || m.text.trim() !== trimmed) return false;
+        const ts = Date.parse(m.at);
+        return Number.isNaN(ts) || now - ts < 30_000;
+      });
+      if (!found) return false;
+      forceScrollRef.current = true;
+      appendChat(found);
+      setText('');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function sendMessage(raw: string) {
     const trimmed = raw.trim();
     if (!trimmed || submittingRef.current || !user || user.role !== 'fan' || remaining > 0 || offline) return;
@@ -801,11 +837,20 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
           setError({ kind: 'unavailable', message: err.message, retryText: trimmed });
         } else if (err.status === 422) {
           setError({ kind: 'blocked', message: err.message });
+        } else if (err.status === 0 || err.status >= 500) {
+          // Reconcile against chat history before offering Retry, preventing duplicate posts.
+          const reconciled = await reconcileSentMessage(trimmed);
+          if (!reconciled) {
+            setError({ kind: 'other', message: err.message, retryText: trimmed });
+          }
         } else {
           setError({ kind: 'other', message: err.message, retryText: trimmed });
         }
       } else {
-        setError({ kind: 'other', message: 'Could not send message.', retryText: trimmed });
+        const reconciled = await reconcileSentMessage(trimmed);
+        if (!reconciled) {
+          setError({ kind: 'other', message: 'Could not send message.', retryText: trimmed });
+        }
       }
     } finally {
       submittingRef.current = false;
@@ -1009,20 +1054,27 @@ interface AskTurn {
   answer?: string;
   supported?: boolean;
   source?: 'verified_sql' | 'intent_llm' | 'unsupported';
+  cycle?: number;
+  innings?: number;
+  staleNote?: string;
   error?: string;
   pending?: boolean;
 }
 
 function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => void; offline: boolean }) {
-  const { matchId } = useMatch();
+  const { matchId, state } = useMatch();
   const { user } = useAuth();
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
+  const [lastPlayer, setLastPlayer] = useState<string | null>(null);
   const remaining = useRetryCountdown(retryUntil, () => setRetryUntil(null));
   const listRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
+  const lastPlayerRef = useRef<string | null>(null);
+  const snapshotRef = useRef(state.snapshot);
+  snapshotRef.current = state.snapshot;
   const voiceDisabled = busy || remaining > 0 || offline || !open || !user || user.role !== 'fan';
   const voice = useVoiceInput({
     maxLength: 300,
@@ -1049,19 +1101,37 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
     voice.clearFeedback();
     submittingRef.current = true;
     setBusy(true);
-    const id = retryId || `ask-${Date.now()}`;
+    const id = retryId || `ask-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const startedSnap = snapshotRef.current;
+    const startedCycle = startedSnap?.cycle;
+    const startedInnings = startedSnap?.innings;
     if (retryId) {
-      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, pending: true, error: undefined } : t)));
+      setTurns((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, pending: true, error: undefined, staleNote: undefined } : t)),
+      );
     } else {
-      setTurns((prev) => [...prev, { id, question: trimmed, pending: true }]);
+      setTurns((prev) => [...prev, { id, question: trimmed, pending: true, cycle: startedCycle, innings: startedInnings }]);
       setQuestion('');
     }
     try {
-      const res = await apiClient.askDetailed(matchId, trimmed);
+      const res = await apiClient.askDetailed(matchId, trimmed, lastPlayerRef.current);
+      const current = snapshotRef.current;
+      const movedOn =
+        current &&
+        startedCycle !== undefined &&
+        startedInnings !== undefined &&
+        (current.cycle !== startedCycle || current.innings !== startedInnings);
+      const staleNote = movedOn
+        ? `The match moved to cycle ${current!.cycle} (innings ${current!.innings}) while this answer was prepared. This reflects cycle ${startedCycle} (innings ${startedInnings}).`
+        : undefined;
+      if (!staleNote && res.player) {
+        lastPlayerRef.current = res.player;
+        setLastPlayer(res.player);
+      }
       setTurns((prev) =>
         prev.map((t) =>
           t.id === id
-            ? { ...t, pending: false, answer: res.answer, supported: res.supported, source: res.source }
+            ? { ...t, pending: false, answer: res.answer, supported: res.supported, source: res.source, staleNote }
             : t,
         ),
       );
@@ -1146,6 +1216,16 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
                               : 'Verified match data'}
                         </span>
                         <p className="leading-relaxed text-fg">{turn.answer}</p>
+                        {turn.cycle !== undefined && turn.innings !== undefined && (
+                          <p className="mt-1.5 text-[11px] text-muted tnum">
+                            Answered for cycle {turn.cycle} · innings {turn.innings}
+                          </p>
+                        )}
+                        {turn.staleNote && (
+                          <p className="mt-2 rounded-lg border border-warn/35 bg-warnbg px-2.5 py-1.5 text-[11px] leading-snug text-warn" role="status">
+                            {turn.staleNote}
+                          </p>
+                        )}
                       </>
                     )}
                   </div>
@@ -1165,6 +1245,24 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
                 }}
                 className="space-y-2"
               >
+                {!busy && turns.length > 0 && (
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                    {(lastPlayer
+                      ? ['How many sixes has he hit?', 'How many fours has he hit?', 'What are his stats?']
+                      : ['What happened in the last over?', 'Current run rate?', 'Who has taken the most wickets?']
+                    ).map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        className="!min-h-[34px] shrink-0 rounded-full border border-line bg-card2 px-3 text-[11px] font-medium text-fg hover:border-accent"
+                        onClick={() => void ask(q)}
+                        disabled={remaining > 0}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {voice.error && (
                   <p className="rounded-xl border border-wicket/30 bg-wicketbg px-3 py-2 text-xs text-wicket" role="alert">
                     {voice.error}
@@ -1247,6 +1345,8 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
                         voice.stop();
                         voice.clearFeedback();
                         setTurns([]);
+                        setLastPlayer(null);
+                        lastPlayerRef.current = null;
                       }}
                     >
                       Clear

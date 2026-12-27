@@ -115,6 +115,22 @@ export interface PredictionBadgeInfo {
   tone: 'open' | 'submitted' | 'locked' | 'correct' | 'partial' | 'incorrect' | 'void';
 }
 
+export const HIGHLIGHT_PHOTOS: readonly string[] = [
+  '/art/highlight-drive.jpg',
+  '/art/highlight-bowler.jpg',
+  '/art/highlight-boundary.jpg',
+  '/art/highlight-six.jpg',
+  '/art/highlight-pitch.jpg',
+  '/art/recap-celebration.jpg',
+  '/art/recap-gold.jpg',
+];
+
+/** Stable, non-repeating photo assignment per completed match cycle. */
+export function highlightPhotoFor(cycle: number): string {
+  const safe = Number.isFinite(cycle) ? Math.abs(Math.trunc(cycle)) : 0;
+  return HIGHLIGHT_PHOTOS[safe % HIGHLIGHT_PHOTOS.length];
+}
+
 export function predictionStateInfo(p: Pick<Prediction, 'status' | 'points' | 'over_state'>): PredictionBadgeInfo {
   if (p.status === 'void') {
     return {

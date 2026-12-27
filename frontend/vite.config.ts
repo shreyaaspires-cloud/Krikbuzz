@@ -23,16 +23,20 @@ function swPrecache() {
             .filter((f) => /\.(js|css|woff2?)$/.test(f))
             .map((f) => `/assets/${f}`)
         : [];
+      const artDir = join(dist, 'art');
+      const artFiles = existsSync(artDir)
+        ? readdirSync(artDir)
+            .filter((f) => /\.(jpg|jpeg|png|webp|svg)$/i.test(f))
+            .sort()
+            .map((f) => `/art/${f}`)
+        : [];
       const precache = [
         '/',
         '/index.html',
         '/manifest.webmanifest',
         '/favicon.svg',
         '/icons/icon.svg',
-        '/art/stadium-night.svg',
-        '/art/hero-batter.jpg',
-        '/art/recap-celebration.jpg',
-        '/art/recap-gold.jpg',
+        ...artFiles,
         ...assets,
       ];
       const version = createHash('sha256').update(JSON.stringify(precache)).digest('hex').slice(0, 12);

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUCKETS,
+  HIGHLIGHT_PHOTOS,
   chipFor,
   formatTime,
+  highlightPhotoFor,
   initials,
   overBallName,
   predictionStateInfo,
@@ -53,5 +55,9 @@ describe('helpers', () => {
   });
   it('assigns distinct monogram tones for both teams', () => {
     expect(teamBadgeTone('Mumbai Blues')).not.toBe(teamBadgeTone('Coastal Gold'));
+  });
+  it('assigns unique highlight photos across consecutive cycles', () => {
+    const urls = Array.from({ length: HIGHLIGHT_PHOTOS.length }, (_, i) => highlightPhotoFor(37 - i));
+    expect(new Set(urls).size).toBe(HIGHLIGHT_PHOTOS.length);
   });
 });

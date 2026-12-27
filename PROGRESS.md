@@ -202,3 +202,22 @@ npm run build
 - **Still blocked**:
   - Real LLM moderation/commentary requires an AI provider in `.env` (`GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_BASE_URL`, or running Ollama with `OLLAMA_MODEL`).
   - Automated screenshot/browser speech-recognition verification remains unavailable locally (no Chrome remote debugging or Playwright).
+
+## Phase 11 — Feature Parity Restoration, Home Layout Swap, Unique Highlight Photos & Editorial Icon
+- **Restored features missed during the `8b708d2` dark-to-editorial rewrite**:
+  - `frontend/src/pages/HighlightRecap.tsx`: Restored **Top batter** card, **Best bowling** card, **Stored innings summaries** (honest `AI-phrased` / `Key facts · AI fallback` / `Key facts` labels), and **Text summary of overs** (`over_chart_text`) inside the chart `<details>`.
+  - `frontend/src/pages/Match.tsx`: Restored **Free hit notice** (`snapshot.free_hit`), **Scorecard `RRR`**, **Commentary AI delivery count** (`· N AI` vs `· Fact-based feed`), **Chat `reconcileSentMessage()`** before offering Retry on uncertain failures, and **Ask `last_player` pronoun follow-ups**, **`cycle · innings` attribution**, **in-flight rollover `staleNote`**, and **dynamic quick follow-up chips**.
+  - `frontend/src/pages/Home.tsx`: Restored **Key moments so far** (live boundaries/wickets strip), **Load more recaps** cursor pagination (`rail.loadMore()`), and live **8-second visibility-aware refresh** for the non-selected fixture cards (hero continues on WebSocket).
+- **Home layout swap**:
+  - Moved **All live fixtures** (4 simultaneous matches) into the main highlights area under the hero with two clean sections (**All live fixtures** in a responsive 2-col grid + **Key moments so far**). Fixed the team badge mismatch so each row shows `team_a`'s shield alongside `team_a` and explicitly labels `<batting_team_name> batting`.
+  - Moved **Recent highlights** into the right sidebar (compact vertical cards with `92×58` thumbnails, score summary, fixture subtitle, `See all`, and `Load more recaps` showing all loaded items).
+- **7 distinct editorial cricket photos**:
+  - Generated and resized 5 new warm-daylight, text-free `800×500` JPEGs in `frontend/public/art/` (`highlight-drive.jpg`, `highlight-bowler.jpg`, `highlight-boundary.jpg`, `highlight-six.jpg`, `highlight-pitch.jpg`), combined with `recap-celebration.jpg` and `recap-gold.jpg`.
+  - Added `HIGHLIGHT_PHOTOS` and `highlightPhotoFor(cycle)` in `frontend/src/utils.ts` so 7 consecutive completed matches always display 7 distinct photos consistently between the sidebar thumbnail and the opened Match Recap screen (unit tested).
+  - Updated `frontend/vite.config.ts` to auto-precache every image in `dist/art/`.
+- **URL bar / app icon update**:
+  - Replaced the old dark `#07120F` + neon green `#3DDC84` `frontend/public/favicon.svg` and `frontend/public/icons/icon.svg` with the current warm editorial `#FCFBF8` rounded badge + `#E4E2D9` border + `#C8322B` stitched cricket ball matching the header wordmark (added `?v=2` in `frontend/index.html` for cache busting).
+- **Verification**:
+  - `cd frontend; npm run build`: **PASS** (`index-krpWgH-M.css` 42.56 kB, `index-CllRku_2.js` 289.10 kB, `[sw-precache] 23 entries, version 1c2adafa1297`).
+  - `cd frontend; npm test`: **20/20 passed** (`src/utils.test.ts` 8 including unique-photo test, `src/realtime.test.ts` 12; non-fatal sandbox EPERM warning reading `C:\Users\ruchi\package.json`).
+  - Live server checks on `http://127.0.0.1:8000`: verified new JS, new SW hash, new `#C8322B` favicon/icon SVGs, and HTTP 200 `image/jpeg` for all 7 highlight photos.

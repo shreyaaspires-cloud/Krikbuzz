@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiError, apiClient } from '../api';
 import { BottomNav, ErrorState, Skeleton } from '../components';
 import type { HighlightRecap } from '../types';
+import { highlightPhotoFor } from '../utils';
 
 function OverChart({ recap }: { recap: HighlightRecap }) {
   const groups = useMemo(
@@ -16,7 +17,7 @@ function OverChart({ recap }: { recap: HighlightRecap }) {
         <span>Over-by-over scoring breakdown</span>
         <span className="text-xs font-normal text-muted">Show chart</span>
       </summary>
-      <div className="mt-3 space-y-4">
+      <div className="mt-3 space-y-4" role="img" aria-label={`Over-by-over scoring chart. ${recap.over_chart_text.slice(0, 12).join(' ')}`}>
         {groups.map(({ innings, points }) => (
           <div key={innings}>
             <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Innings {innings}</p>
@@ -40,6 +41,18 @@ function OverChart({ recap }: { recap: HighlightRecap }) {
           </div>
         ))}
       </div>
+      {recap.over_chart_text.length > 0 && (
+        <details className="mt-3 border-t border-line/60 pt-2.5 text-xs text-muted">
+          <summary className="flex min-h-[36px] cursor-pointer items-center font-medium text-fg">
+            Text summary of overs
+          </summary>
+          <ul className="mt-1.5 space-y-1 pl-4 list-disc">
+            {recap.over_chart_text.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </details>
   );
 }
@@ -79,11 +92,9 @@ export default function HighlightRecapPage() {
     void load();
   }, [load]);
 
-  const resultLower = recap?.result.toLowerCase() ?? '';
-  const photo =
-    resultLower.includes('gold') || resultLower.includes('royals') || resultLower.includes('waves')
-      ? '/art/recap-gold.jpg'
-      : '/art/recap-celebration.jpg';
+  const photo = Number.isFinite(cycleNum) && cycleNum > 0
+    ? highlightPhotoFor(cycleNum)
+    : '/art/recap-celebration.jpg';
 
   return (
     <div className="min-h-[100dvh] bg-bg">
@@ -196,6 +207,74 @@ export default function HighlightRecapPage() {
                     </li>
                   ))}
                 </ol>
+              </section>
+            )}
+
+            {/* Standout performers (restored from previous UI version) */}
+            {(recap.top_batter || recap.best_bowling) && (
+              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                {recap.top_batter && (
+                  <section className="rounded-2xl border border-line bg-card p-4" aria-label="Top batter">
+                    <p className="section-label">Top batter</p>
+                    <p className="mt-1 text-base font-bold text-fg">{recap.top_batter.name}</p>
+                    <p className="mt-0.5 text-sm text-fg/85 tnum">
+                      {recap.top_batter.runs} runs from {recap.top_batter.balls} balls
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted tnum">
+                      {recap.top_batter.fours} fours · {recap.top_batter.sixes} sixes · SR {recap.top_batter.strike_rate.toFixed(2)}
+                    </p>
+                  </section>
+                )}
+                {recap.best_bowling && (
+                  <section className="rounded-2xl border border-line bg-card p-4" aria-label="Best bowling">
+                    <p className="section-label">Best bowling</p>
+                    <p className="mt-1 text-base font-bold text-fg">{recap.best_bowling.name}</p>
+                    <p className="mt-0.5 text-sm text-fg/85 tnum">
+                      {recap.best_bowling.wickets}/{recap.best_bowling.runs} in {recap.best_bowling.overs} overs
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted tnum">
+                      Economy {recap.best_bowling.economy.toFixed(2)}
+                    </p>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {/* Stored innings summaries (restored from previous UI version) */}
+            {recap.summaries.length > 0 && (
+              <section className="mt-6 rounded-2xl border border-line bg-card p-4" aria-labelledby="recap-summaries">
+                <h3 id="recap-summaries" className="text-[16px] font-bold text-fg">
+                  Innings summaries
+                </h3>
+                <div className="mt-3 space-y-4">
+                  {recap.summaries.map((s) => (
+                    <div key={s.innings}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-fg">Innings {s.innings}</span>
+                        <span className="badge border-line bg-card2 text-muted">
+                          {s.phrased_by === 'ai'
+                            ? 'AI-phrased'
+                            : s.phrased_by === 'fallback'
+                              ? 'Key facts · AI fallback'
+                              : 'Key facts'}
+                        </span>
+                      </div>
+                      <ul className="mt-2 space-y-1.5 text-sm text-fg/90">
+                        {s.highlights.map((h, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <span
+                              className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${
+                                s.phrased_by === 'ai' ? 'bg-ai' : 'bg-accent'
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span>{h.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               </section>
             )}
 
