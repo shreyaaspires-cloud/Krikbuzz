@@ -81,6 +81,41 @@ def _is_fours_question(q: str, tokens: set[str]) -> bool:
     )
 
 
+def _is_wickets_fallen_question(q: str, tokens: set[str]) -> bool:
+    if any(
+        k in q
+        for k in (
+            "wickets fallen",
+            "wickets have fallen",
+            "wicket has fallen",
+            "wickets are down",
+            "wickets down",
+            "wicket down",
+            "wickets lost",
+            "wicket count",
+            "current wicket",
+            "batters are out",
+            "batsmen are out",
+            "batters out",
+            "batsmen out",
+            "players are out",
+            "players out",
+            "have been dismissed",
+            "been dismissed",
+            "wickets so far",
+            "how many out",
+            "how many dismissed",
+            "how many wickets",
+        )
+    ):
+        return True
+    if re.search(r"\bwickets?\s+(has|have|did)\b.*\blos[et]\b", q):
+        return True
+    if "dismissals" in tokens and any(k in q for k in ("how many", "total", "count", "so far")):
+        return True
+    return False
+
+
 def rule_intent(question: str, last_player: str | None = None) -> tuple[str, str | None] | None:
     raw = question.lower().strip()
     q = re.sub(r"[-']", " ", raw)
@@ -177,6 +212,8 @@ def rule_intent(question: str, last_player: str | None = None) -> tuple[str, str
         )
     ):
         return "top_wicket_taker", None
+    if _is_wickets_fallen_question(q, tokens):
+        return "wickets_fallen", None
     if sixes_q:
         return "sixes", None
     if fours_q:
@@ -355,6 +392,26 @@ async def _answer_intent(
             f"{name} is the top wicket taker with {row['wickets']} wicket(s) for {row['runs']} runs. "
             f"({overs_display(legal_b)} overs, economy {econ:.2f}.){scope}"
         )
+
+    if intent == "wickets_fallen":
+        if inn.get("wickets") is not None:
+            w = int(inn["wickets"])
+        else:
+            row = (
+                await db.execute(
+                    text(
+                        "SELECT COUNT(*)::int AS n FROM krikbuzz.balls "
+                        "WHERE match_id=:m AND cycle_id=:c AND innings=:i AND wicket"
+                    ),
+                    params,
+                )
+            ).mappings().first()
+            w = int(row["n"] or 0)
+        if w == 0:
+            return f"No wickets have fallen yet. {team} are {runs}/0 after {overs} overs.{scope}"
+        if w == 1:
+            return f"Only 1 wicket has fallen so far. {team} are {runs}/1 after {overs} overs.{scope}"
+        return f"{w} wickets have fallen. {team} are {runs}/{w} after {overs} overs.{scope}"
 
     if intent in ("sixes", "fours"):
         value = 6 if intent == "sixes" else 4
@@ -577,7 +634,7 @@ async def _answer_intent(
 
 _SUPPORTED_INTENTS = {
     "top_scorer", "top_wicket_taker", "score", "run_rate", "required_rate",
-    "sixes", "fours", "last_over", "player_stats", "player_sixes", "player_fours",
+    "wickets_fallen", "sixes", "fours", "last_over", "player_stats", "player_sixes", "player_fours",
     "match_situation", "recent_boundaries",
 }
 

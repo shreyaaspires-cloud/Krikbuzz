@@ -212,6 +212,83 @@ async def test_ask_expanded_phrasings_and_metadata_headers(api):
         assert expected_text in body["answer"], (question, body["answer"])
         assert r.headers["X-Ask-Intent"] == expected_intent, (question, r.headers)
         expected_supported = "false" if expected_intent == "unsupported" else "true"
-        assert r.headers["X-Ask-Supported"] == expected_supported
+        assert expected_supported == r.headers["X-Ask-Supported"] if False else r.headers["X-Ask-Supported"] == expected_supported
         expected_source = "unsupported" if expected_intent == "unsupported" else "verified_sql"
         assert r.headers["X-Ask-Source"] == expected_source
+
+
+async def test_ask_wickets_fallen_zero_one_multiple_and_phrasings(api):
+    fan = await signup(api, "askwkts@example.com", "Ask Wickets")
+    token = fan["token"]
+    runtime.ai.set_providers([])
+
+    # Zero wickets fallen.
+    set_roll(0.75)  # four
+    await step(2)
+    r = await ask(api, token, "How many wickets have fallen?")
+    assert r.status_code == 200
+    assert r.headers["X-Ask-Intent"] == "wickets_fallen"
+    assert r.headers["X-Ask-Supported"] == "true"
+    assert r.headers["X-Ask-Source"] == "verified_sql"
+    assert set(r.json()) == {"answer"}
+    assert "No wickets have fallen yet." in r.json()["answer"]
+    assert "8/0" in r.json()["answer"]
+
+    # One wicket fallen.
+    set_roll(0.99)  # wicket
+    await step(1)
+    r = await ask(api, token, "How many batters are out?")
+    assert r.status_code == 200
+    assert r.headers["X-Ask-Intent"] == "wickets_fallen"
+    assert "Only 1 wicket has fallen so far." in r.json()["answer"]
+    assert "8/1" in r.json()["answer"]
+
+    # Multiple wickets fallen + natural language variations.
+    set_roll(0.99)
+    await step(2)  # now 3 wickets down
+    phrasings = [
+        "How many batters are out?",
+        "How many wickets are down?",
+        "How many wickets have fallen?",
+        "How many players have been dismissed?",
+        "How many wickets has Mumbai lost?",
+        "What's the current wicket count?",
+    ]
+    for q in phrasings:
+        r = await ask(api, token, q)
+        assert r.status_code == 200, (q, r.text)
+        assert r.headers["X-Ask-Intent"] == "wickets_fallen", q
+        assert r.headers["X-Ask-Supported"] == "true", q
+        assert set(r.json()) == {"answer"}
+        assert "3 wickets have fallen." in r.json()["answer"], (q, r.json()["answer"])
+        assert "8/3" in r.json()["answer"], (q, r.json()["answer"])
+
+
+async def test_ask_wickets_fallen_second_innings_and_completed(api):
+    fan = await signup(api, "askwkts2@example.com", "Ask Wickets 2")
+    token = fan["token"]
+    runtime.ai.set_providers([])
+
+    # 10 wickets in innings 1 completes innings 1 and starts innings 2 for Coastal Gold.
+    set_roll(0.99)
+    await step(10)
+    r = await ask(api, token, "How many wickets are down?")
+    assert r.status_code == 200
+    assert r.headers["X-Ask-Intent"] == "wickets_fallen"
+    assert "No wickets have fallen yet." in r.json()["answer"]
+    assert "Coastal Gold are 0/0" in r.json()["answer"]
+
+    # Drop 2 wickets in innings 2.
+    set_roll(0.99)
+    await step(2)
+    r = await ask(api, token, "How many players have been dismissed?")
+    assert r.status_code == 200
+    assert "2 wickets have fallen." in r.json()["answer"]
+    assert "Coastal Gold are 0/2" in r.json()["answer"]
+
+    # Unsupported question still returns unsupported.
+    r = await ask(api, token, "Who won the toss last year?")
+    assert r.status_code == 200
+    assert r.headers["X-Ask-Supported"] == "false"
+    assert r.headers["X-Ask-Intent"] == "unsupported"
+

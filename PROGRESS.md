@@ -249,3 +249,12 @@ npm run build
   2. Keep `GROQ_API_KEY` + `GROQ_MODEL` set as your verified primary AI provider; resolve Gemini quota or pick another Flash model if you want Gemini active.
   3. Do not rely on `OLLAMA_BASE_URL=http://127.0.0.1:11434` on hosted infrastructure.
   4. Generate/set `VAPID_*` keys if enabling Web Push notifications.
+
+## Phase 13 — Ask the Match `wickets_fallen` Intent Fix
+- **Root cause:** Questions such as `"How many batters are out?"`, `"How many wickets have fallen?"`, `"How many wickets are down?"`, `"How many players have been dismissed?"`, `"How many wickets has Mumbai lost?"`, and `"What's the current wicket count?"` were not matched by `rule_intent()` in `backend/app/ask.py` and returned `unsupported`.
+- **Implementation:**
+  - `backend/app/ask.py`: Added deterministic SQL-backed `wickets_fallen` intent and `_is_wickets_fallen_question()` helper (placed after `top_wicket_taker` so `"most wickets"` stays bowler-leaderboard scoped). Reads authoritative `krikbuzz.innings.wickets` for the current (or requested) `match_id`, `cycle_id`, and `innings` inside the `REPEATABLE READ READ ONLY` transaction (falling back to counting `krikbuzz.balls WHERE wicket` only if `innings.wickets` is null — never using individual bowler tallies). Preserves exact `{"answer":"..."}` response contract.
+  - `backend/tests/test_ask.py`: Added `test_ask_wickets_fallen_zero_one_multiple_and_phrasings` (0, 1, 3 wickets, all 6 natural-language phrasings) and `test_ask_wickets_fallen_second_innings_and_completed` (innings 2 rollover, 2 wickets down, unsupported question).
+- **Test results:**
+  - `pytest tests/test_ask.py -q` (local PG): **15 passed in 25.96s**.
+  - Full `pytest -q` launched right after (`task-934`).
