@@ -1,0 +1,24 @@
+{
+  "clients": 50,
+  "client_processes": 5,
+  "duration_s": 15.0,
+  "start_seq": 2724,
+  "end_seq": 2803,
+  "balls_emitted": 79,
+  "balls_received": 3650,
+  "live_balls": 3070,
+  "replayed_balls": 580,
+  "reconnects": 10,
+  "delivery_ratio": 0.924,
+  "gaps": 0,
+  "duplicates": 0,
+  "server_seq_dense": true,
+  "latency_ms": {
+    "p50": 13.9,
+    "p95": 183.2,
+    "max": 621.4
+  },
+  "over_1s": 0,
+  "gap_details": [],
+  "pass": true
+}
