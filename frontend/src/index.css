@@ -149,7 +149,7 @@
   }
 
   .tab-btn {
-    @apply relative flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap px-3.5 text-[13px] font-semibold transition-colors sm:flex-1 sm:px-3 sm:text-sm;
+    @apply relative flex min-h-[44px] min-w-0 flex-1 items-center justify-center whitespace-nowrap px-1 text-[11px] font-semibold tracking-[-0.01em] transition-colors min-[380px]:text-[12px] sm:px-3 sm:text-sm;
   }
 
   .skeleton {

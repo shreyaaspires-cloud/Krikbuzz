@@ -131,7 +131,7 @@ async def test_ask_llm_validation(api, model_output):
     assert r.status_code == 200
     answer = r.json()["answer"]
     if '"intent": "score"' in model_output:
-        assert "Mumbai Blues are 0/0 after 0.1 overs." == answer
+        assert "Mumbai Blues are 0/0 after 0.1 overs. (current innings)" == answer
     else:
         assert answer.startswith("I can't answer that from the live match data.")
 

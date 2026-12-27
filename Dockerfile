@@ -22,7 +22,9 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend/ ./backend/
 COPY --from=frontend /build/frontend/dist ./frontend/dist
 
-ENV PORT=8000 \
+# Container listens on all interfaces and uses the platform-supplied PORT.
+ENV HOST=0.0.0.0 \
+    PORT=8000 \
     FRONTEND_DIST=/app/frontend/dist \
     PYTHONPATH=/app/backend
 EXPOSE 8000

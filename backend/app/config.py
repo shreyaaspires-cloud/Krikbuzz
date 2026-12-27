@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     gemini_model: str | None = None
     groq_api_key: str | None = None
     groq_model: str | None = None
+    # Optional server-only OpenAI-compatible endpoint (for example a private llama.cpp server).
+    # LLM_BASE_URL is the trusted origin that includes /v1; /chat/completions is appended once.
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_api_key: str | None = None
+    # Web Push (server-only VAPID signing keys).
+    vapid_public_key: str | None = None
+    vapid_private_key: str | None = None
+    vapid_subject: str | None = None
     redis_url: str | None = None
     cors_origins: str = ""
     ball_interval: float = 2.5

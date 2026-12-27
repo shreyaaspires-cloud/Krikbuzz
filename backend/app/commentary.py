@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from .ai import AIService, AIUnavailable, parse_json, validate_commentary_template
+from .ai import AIService, AIUnavailable, parse_json, phrase_highlights, validate_commentary_template
 from .config import get_settings
 from .db import get_session_factory
 from .runtime import hub
@@ -197,6 +197,95 @@ def _kind_from_snapshot(snap: dict[str, Any]) -> str:
     return {0: "dot", 1: "single", 2: "double", 3: "triple", 4: "boundary", 6: "six"}.get(runs, "dot")
 
 
+async def process_summary_phrasing(ai: AIService) -> int:
+    """G2: phrase stored factual innings highlights with the eligible model, then validate.
+
+    Each (cycle, innings) summary is stored once. It is updated at most once to AI-phrased
+    text, and only when every number and name already exists in the verified facts.
+    """
+    if not ai.configured:
+        return 0
+    from .scoring import TEAMS
+
+    settings = get_settings()
+    max_attempts = settings.ai_commentary_max_attempts
+    session_factory = get_session_factory()
+    async with session_factory() as db:
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT match_id, cycle_id, innings, summary FROM krikbuzz.innings_summaries "
+                    "WHERE COALESCE(summary->>'phrased_by','facts') = 'facts' "
+                    "AND COALESCE((summary->>'ai_attempts')::int, 0) < :max "
+                    "ORDER BY cycle_id DESC, innings DESC LIMIT 2"
+                ),
+                {"max": max_attempts},
+            )
+        ).mappings().all()
+    updated = 0
+    for row in rows:
+        match_id = row["match_id"]
+        cycle_id = int(row["cycle_id"])
+        inn_no = int(row["innings"])
+        summary = dict(row["summary"] or {})
+        highlights = summary.get("highlights") or []
+        if not highlights:
+            continue
+        team = summary.get("batting_team")
+        other = "gold" if team == "blue" else "blue"
+        team_names = [TEAMS.get(team, ""), TEAMS.get(other, "")]
+        attempts = int(summary.get("ai_attempts") or 0)
+        while ai.high_priority_waiting():
+            await asyncio.sleep(0.05)
+        try:
+            phrased = await phrase_highlights(ai, highlights, team_names)
+        except Exception:
+            logger.warning("summary phrasing failed unexpectedly")
+            phrased = None
+        if phrased is None:
+            attempts += 1
+            summary["ai_attempts"] = attempts
+            if attempts >= max_attempts:
+                summary["phrased_by"] = "fallback"
+            async with session_factory() as db:
+                async with db.begin():
+                    await db.execute(
+                        text(
+                            "UPDATE krikbuzz.innings_summaries SET summary=CAST(:s AS jsonb) "
+                            "WHERE match_id=:m AND cycle_id=:c AND innings=:i"
+                        ),
+                        {"s": json.dumps(summary), "m": match_id, "c": cycle_id, "i": inn_no},
+                    )
+            continue
+        new_highlights = [
+            {"kind": h.get("kind", "note"), "text": value} for h, value in zip(highlights, phrased)
+        ]
+        summary["highlights"] = new_highlights
+        summary["phrased_by"] = "ai"
+        summary["ai_attempts"] = attempts + 1
+        async with session_factory() as db:
+            async with db.begin():
+                await db.execute(
+                    text(
+                        "UPDATE krikbuzz.innings_summaries SET summary=CAST(:s AS jsonb) "
+                        "WHERE match_id=:m AND cycle_id=:c AND innings=:i"
+                    ),
+                    {"s": json.dumps(summary), "m": match_id, "c": cycle_id, "i": inn_no},
+                )
+        await hub.publish_event(
+            match_id,
+            {
+                "type": "innings_summary",
+                "cycle": cycle_id,
+                "innings": inn_no,
+                "highlights": new_highlights,
+                "phrased_by": "ai",
+            },
+        )
+        updated += 1
+    return updated
+
+
 async def run_commentary_worker(ai: AIService, stop_event: asyncio.Event) -> None:
     settings = get_settings()
     backoff = 0.0
@@ -209,6 +298,7 @@ async def run_commentary_worker(ai: AIService, stop_event: asyncio.Event) -> Non
             pass
         try:
             await process_commentary_batch(ai)
+            await process_summary_phrasing(ai)
             backoff = 0.0
         except AIUnavailable:
             backoff = min(max(backoff * 2, settings.commentary_batch_seconds), 60.0)

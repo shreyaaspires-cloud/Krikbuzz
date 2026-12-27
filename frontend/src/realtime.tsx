@@ -228,10 +228,19 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
         },
       };
     case 'innings_summary': {
-      const exists = state.summaries.some(
+      const existing = state.summaries.find(
         (s) => s.cycle === action.summary.cycle && s.innings === action.summary.innings,
       );
-      if (exists) return state;
+      if (existing) {
+        // Later AI-phrased update replaces the factual fallback for the same cycle/innings.
+        if (action.summary.phrased_by === 'ai' && existing.phrased_by !== 'ai') {
+          return {
+            ...state,
+            summaries: state.summaries.map((s) => (s === existing ? { ...s, ...action.summary } : s)),
+          };
+        }
+        return state;
+      }
       return { ...state, summaries: [action.summary, ...state.summaries].slice(0, 6) };
     }
     case 'set_last_seq':
@@ -462,7 +471,13 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
           case 'chat':
             dispatch({
               type: 'chat',
-              message: { id: msg.id, name: msg.name, text: msg.text, at: msg.at },
+              message: {
+                id: msg.id,
+                user_id: msg.user_id ?? undefined,
+                name: msg.name,
+                text: msg.text,
+                at: msg.at,
+              },
             });
             break;
           case 'leaderboard':
@@ -488,10 +503,15 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
           case 'innings_summary':
             dispatch({
               type: 'innings_summary',
-              summary: { cycle: Number(msg.cycle), innings: Number(msg.innings), highlights: msg.highlights || [] },
+              summary: {
+                cycle: Number(msg.cycle),
+                innings: Number(msg.innings),
+                highlights: msg.highlights || [],
+                phrased_by: msg.phrased_by || 'facts',
+              },
             });
             void refreshSnapshot();
-            void refreshAux();
+            if ((msg.phrased_by || 'facts') !== 'ai') void refreshAux();
             break;
           case 'replay_complete': {
             attemptRef.current = 0;

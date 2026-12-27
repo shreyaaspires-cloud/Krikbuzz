@@ -372,21 +372,28 @@ export function BallFeedItem({ ball, emphasizeKeyMoments = true }: { ball: Ball;
 }
 
 export function SummaryCard({ summary }: { summary: InningsSummary }) {
+  const isAi = summary.phrased_by === 'ai';
   return (
-    <div className="rounded-2xl border border-ai/30 bg-aibg/55 p-4">
+    <div className={`rounded-2xl border p-4 ${isAi ? 'border-ai/30 bg-aibg/55' : 'border-line bg-card2/60'}`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-ai/20 text-aitext" aria-hidden="true">
-            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor">
-              <path d="M12 2l1.8 5.7L19.5 9l-5.7 1.8L12 16.5l-1.8-5.7L4.5 9l5.7-1.3L12 2z" />
-            </svg>
-          </span>
-          <h3 className="text-sm font-semibold text-[#E2D9FF]">
+          <h3 className="text-sm font-semibold text-fg">
             Innings {summary.innings} summary
             {summary.batting_team_name ? ` · ${summary.batting_team_name}` : ''}
           </h3>
         </div>
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-aitext">Cycle {summary.cycle}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          {isAi ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-ai/35 bg-aibg px-2 py-0.5 text-[10px] font-semibold text-aitext">
+              AI-phrased
+            </span>
+          ) : (
+            <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-medium text-muted">
+              {summary.phrased_by === 'fallback' ? 'Key facts · AI fallback' : 'Key facts'}
+            </span>
+          )}
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Cycle {summary.cycle}</span>
+        </div>
       </div>
       {summary.runs !== undefined && summary.runs !== null && (
         <p className="mt-1.5 text-xs font-medium text-muted tnum">
@@ -396,11 +403,14 @@ export function SummaryCard({ summary }: { summary: InningsSummary }) {
       <ul className="mt-2.5 space-y-1.5 text-sm text-fg/90">
         {summary.highlights.map((h, idx) => (
           <li key={idx} className="flex gap-2">
-            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-ai" aria-hidden="true" />
+            <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${isAi ? 'bg-ai' : 'bg-accent'}`} aria-hidden="true" />
             <span>{h.text}</span>
           </li>
         ))}
       </ul>
+      <p className="mt-2 text-[10px] text-muted">
+        {isAi ? 'Rewritten by the AI model from verified match facts.' : 'Computed from verified match facts (no AI phrasing).'}
+      </p>
     </div>
   );
 }

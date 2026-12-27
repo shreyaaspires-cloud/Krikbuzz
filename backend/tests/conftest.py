@@ -82,16 +82,19 @@ os.environ["SIMULATOR_ENABLED"] = "false"
 os.environ["COMMENTARY_BATCH_SECONDS"] = "1"
 os.environ["FRONTEND_DIST"] = str(BACKEND / "tests" / "_no_frontend")
 os.environ["LOG_LEVEL"] = "WARNING"
-os.environ.pop("GEMINI_API_KEY", None)
-os.environ.pop("GROQ_API_KEY", None)
-os.environ.pop("GEMINI_MODEL", None)
-os.environ.pop("GROQ_MODEL", None)
+for _key in (
+    "GEMINI_API_KEY", "GROQ_API_KEY", "GEMINI_MODEL", "GROQ_MODEL",
+    "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY",
+    "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT",
+):
+    os.environ.pop(_key, None)
 
 _setup_test_database()
 
 RESET_SQL = """
 TRUNCATE krikbuzz.balls, krikbuzz.predictions, krikbuzz.chat_messages, krikbuzz.chat_attempts,
-         krikbuzz.ask_attempts, krikbuzz.innings_summaries CASCADE;
+         krikbuzz.ask_attempts, krikbuzz.innings_summaries,
+         krikbuzz.push_deliveries, krikbuzz.push_subscriptions CASCADE;
 DELETE FROM krikbuzz.overs;
 DELETE FROM krikbuzz.innings;
 DELETE FROM krikbuzz.cycles;

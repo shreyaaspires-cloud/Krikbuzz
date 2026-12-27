@@ -27,10 +27,11 @@ from .auth import (
     verify_password,
 )
 from .chat import consume_attempt
+from .config import get_settings
 from .db import get_db, get_session_factory
 from .errors import ApiError
 from .game import iso
-from .scoring import BUCKETS
+from .scoring import BUCKETS, PLAYER_BY_NAME, PLAYER_NAMES
 
 router = APIRouter()
 
@@ -58,6 +59,16 @@ class ChatBody(BaseModel):
 
 class AskBody(BaseModel):
     question: str
+    last_player: str | None = None
+
+
+class PushSubscriptionBody(BaseModel):
+    endpoint: str
+    keys: dict[str, str] = {}
+
+
+class PushUnsubscribeBody(BaseModel):
+    endpoint: str
 
 
 def _client_ip(request: Request) -> str:
@@ -207,6 +218,21 @@ async def get_scorecard(match_id: str, db: AsyncSession = Depends(get_db)) -> di
 @router.get("/api/matches/{match_id}/summary")
 async def get_summary(match_id: str, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     return {"summaries": await runtime.game.get_summaries(db, match_id)}
+
+
+@router.get("/api/matches/{match_id}/highlights")
+async def get_highlights(
+    match_id: str,
+    limit: int = Query(8, ge=1, le=20),
+    before: int | None = Query(None, ge=1),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    return await runtime.game.list_highlights(db, match_id, limit, before)
+
+
+@router.get("/api/matches/{match_id}/highlights/{cycle}")
+async def get_highlight_recap(match_id: str, cycle: int, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    return await runtime.game.get_highlight_recap(db, match_id, cycle)
 
 
 @router.get("/api/matches/{match_id}/leaderboard")
@@ -376,7 +402,14 @@ async def post_chat(
                 )
             ).mappings().first()
     at = iso(row["created_at"])
-    message = {"type": "chat", "id": row["id"], "name": user["name"], "text": text_value, "at": at}
+    message = {
+        "type": "chat",
+        "id": row["id"],
+        "user_id": user["id"],
+        "name": user["name"],
+        "text": text_value,
+        "at": at,
+    }
     await runtime.hub.publish_event(match_id, message)
     return {
         "id": row["id"],
@@ -441,14 +474,100 @@ async def ask(
     if exists is None:
         raise ApiError(404, "match_not_found", "Match not found")
     await consume_attempt("ask_attempts", user["id"], 10, 60)
-    result = await answer_question_detailed(db, match_id, question, runtime.ai)
+    last_player: str | None = None
+    if isinstance(body.last_player, str) and len(body.last_player) <= 32:
+        raw_last = body.last_player.strip()
+        if raw_last in PLAYER_NAMES:
+            last_player = raw_last
+        elif raw_last.lower() in PLAYER_BY_NAME:
+            last_player = PLAYER_BY_NAME[raw_last.lower()]
+    result = await answer_question_detailed(get_session_factory(), match_id, question, runtime.ai, last_player)
     response.headers["X-Ask-Supported"] = "true" if result.supported else "false"
     response.headers["X-Ask-Intent"] = result.intent
     response.headers["X-Ask-Source"] = result.source
+    response.headers["X-Ask-Player"] = result.player or ""
     return {"answer": result.answer}
 
 
+# ------------------------------------------------------------------- push
+@router.get("/api/push/config")
+async def push_config() -> dict[str, Any]:
+    """Public VAPID key + availability. The private key never leaves the server."""
+    settings = get_settings()
+    enabled = bool(settings.vapid_public_key and settings.vapid_private_key)
+    return {"enabled": enabled, "public_key": settings.vapid_public_key if enabled else None}
+
+
+@router.post("/api/push/subscribe", status_code=201)
+async def push_subscribe(
+    body: PushSubscriptionBody,
+    user: dict[str, Any] = Depends(require_fan),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    endpoint = body.endpoint.strip() if isinstance(body.endpoint, str) else ""
+    p256dh = str(body.keys.get("p256dh", "")).strip()
+    auth = str(body.keys.get("auth", "")).strip()
+    if (
+        not endpoint.startswith("https://")
+        or len(endpoint) > 2048
+        or not (10 <= len(p256dh) <= 256)
+        or not (4 <= len(auth) <= 256)
+    ):
+        raise ApiError(422, "invalid_subscription", "A valid push subscription is required")
+    await db.execute(
+        text(
+            "INSERT INTO krikbuzz.push_subscriptions (user_id, endpoint, p256dh, auth) "
+            "VALUES (:u, :e, :p, :a) "
+            "ON CONFLICT (user_id, endpoint) DO UPDATE SET "
+            "p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, updated_at = now()"
+        ),
+        {"u": user["id"], "e": endpoint, "p": p256dh, "a": auth},
+    )
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/api/push/unsubscribe")
+async def push_unsubscribe(
+    body: PushUnsubscribeBody,
+    user: dict[str, Any] = Depends(require_fan),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    endpoint = body.endpoint.strip() if isinstance(body.endpoint, str) else ""
+    if not endpoint:
+        raise ApiError(422, "invalid_subscription", "Subscription endpoint is required")
+    await db.execute(
+        text("DELETE FROM krikbuzz.push_subscriptions WHERE user_id = :u AND endpoint = :e"),
+        {"u": user["id"], "e": endpoint},
+    )
+    await db.commit()
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ admin
+@router.get("/api/admin/ai/status")
+async def admin_ai_status(_: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """Admin-only, secret-free provider diagnostics. Public /api/health stays unchanged."""
+    settings = get_settings()
+    status = runtime.ai.admin_status()
+    status["config_present"] = {
+        "gemini_key": bool(settings.gemini_api_key),
+        "gemini_model": bool(settings.gemini_model),
+        "groq_key": bool(settings.groq_api_key),
+        "groq_model": bool(settings.groq_model),
+        "llm_base_url": bool(settings.llm_base_url),
+        "llm_model": bool(settings.llm_model),
+        "llm_api_key": bool(settings.llm_api_key),
+    }
+    return status
+
+
+@router.post("/api/admin/ai/probe")
+async def admin_ai_probe(_: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """Send one safe structured verdict to each eligible provider (admin only)."""
+    return await runtime.ai.probe()
+
+
 @router.post("/api/matches/{match_id}/simulate")
 async def simulate(match_id: str, _: dict[str, Any] = Depends(require_admin)) -> dict[str, bool]:
     exists = await runtime.game.ensure_match(match_id)

@@ -206,6 +206,86 @@ export interface InningsSummary {
   wickets?: number;
   overs?: string;
   batting_team_name?: string;
+  phrased_by?: 'ai' | 'facts' | 'fallback' | string;
+}
+
+export interface HighlightInnings {
+  innings: number;
+  batting_team: string;
+  batting_team_name: string;
+  bowling_team?: string;
+  bowling_team_name?: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  target: number | null;
+}
+
+export interface HighlightItem {
+  cycle: number;
+  completed_at: string | null;
+  teams: string[];
+  team_codes: string[];
+  innings: HighlightInnings[];
+  result: string;
+  headline: string;
+  summary_available: boolean;
+}
+
+export interface HighlightList {
+  items: HighlightItem[];
+  next_cursor: number | null;
+}
+
+export interface RecapMoment {
+  kind: string;
+  text: string;
+  innings: number;
+  team_name: string;
+  over: number | null;
+  seq: number | null;
+  detail: string[];
+}
+
+export interface OverChartPoint {
+  innings: number;
+  over: number;
+  runs: number;
+  wickets: number;
+}
+
+export interface HighlightRecap {
+  available: true;
+  match_id: string;
+  cycle: number;
+  completed_at: string | null;
+  teams: string[];
+  team_codes: string[];
+  result: string;
+  headline: string;
+  innings: HighlightInnings[];
+  top_batter: {
+    id: string;
+    name: string;
+    runs: number;
+    balls: number;
+    fours: number;
+    sixes: number;
+    strike_rate: number;
+  } | null;
+  best_bowling: {
+    id: string;
+    name: string;
+    wickets: number;
+    runs: number;
+    overs: string;
+    balls: number;
+    economy: number;
+  } | null;
+  moments: RecapMoment[];
+  over_chart: OverChartPoint[];
+  over_chart_text: string[];
+  summaries: { innings: number; highlights: Highlight[]; phrased_by: string }[];
 }
 
 export interface ProfileStats {

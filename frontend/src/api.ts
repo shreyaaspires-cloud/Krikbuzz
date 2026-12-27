@@ -1,6 +1,8 @@
 import type {
   Ball,
   ChatMessage,
+  HighlightList,
+  HighlightRecap,
   InningsSummary,
   LeaderEntry,
   MatchSummary,
@@ -104,6 +106,12 @@ export const apiClient = {
     api<{ balls: Ball[]; last_seq: number }>(`/api/matches/${encodeURIComponent(id)}/recent?limit=${limit}`),
   scorecard: (id: string) => api<Scorecard>(`/api/matches/${encodeURIComponent(id)}/scorecard`),
   summary: (id: string) => api<{ summaries: InningsSummary[] }>(`/api/matches/${encodeURIComponent(id)}/summary`),
+  highlights: (id: string, limit = 8, before?: number | null) =>
+    api<HighlightList>(
+      `/api/matches/${encodeURIComponent(id)}/highlights?limit=${limit}${before ? `&before=${before}` : ''}`,
+    ),
+  highlightRecap: (id: string, cycle: number) =>
+    api<HighlightRecap>(`/api/matches/${encodeURIComponent(id)}/highlights/${cycle}`),
   leaderboard: (id: string) =>
     api<{ leaderboard: LeaderEntry[]; entries: LeaderEntry[] }>(`/api/matches/${encodeURIComponent(id)}/leaderboard`),
   predictionsMe: (id: string) =>
@@ -121,7 +129,8 @@ export const apiClient = {
   askDetailed: async (
     id: string,
     question: string,
-  ): Promise<{ answer: string; supported: boolean; intent: string; source: 'verified_sql' | 'intent_llm' | 'unsupported' }> => {
+    lastPlayerId?: string | null,
+  ): Promise<{ answer: string; supported: boolean; intent: string; source: 'verified_sql' | 'intent_llm' | 'unsupported'; player: string | null }> => {
     const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
     if (authToken) headers.Authorization = `Bearer ${authToken}`;
     let response: Response;
@@ -129,7 +138,7 @@ export const apiClient = {
       response = await fetch(`${API_BASE}/api/matches/${encodeURIComponent(id)}/ask`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ question }),
+        body: JSON.stringify(lastPlayerId ? { question, last_player: lastPlayerId } : { question }),
       });
     } catch {
       throw new ApiError(0, 'network_error', 'Network error. Check your connection and try again.');
@@ -166,7 +175,14 @@ export const apiClient = {
         : supported
           ? 'verified_sql'
           : 'unsupported';
-    return { answer, supported, intent: intentHeader, source };
+    const playerHeader = response.headers.get('X-Ask-Player');
+    const player = playerHeader && playerHeader.trim() ? playerHeader.trim() : null;
+    return { answer, supported, intent: intentHeader, source, player };
   },
+  pushConfig: () => api<{ enabled: boolean; public_key: string | null }>('/api/push/config'),
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    api<{ ok: boolean }>('/api/push/subscribe', { method: 'POST', body: sub }),
+  pushUnsubscribe: (endpoint: string) =>
+    api<{ ok: boolean }>('/api/push/unsubscribe', { method: 'POST', body: { endpoint } }),
   simulate: (id: string) => api<{ ok: boolean }>(`/api/matches/${encodeURIComponent(id)}/simulate`, { method: 'POST' }),
 };

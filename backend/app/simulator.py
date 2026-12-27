@@ -13,6 +13,7 @@ from .commentary import run_commentary_worker
 from .config import get_settings
 from .game import DEFAULT_MATCH_ID, Game
 from .hub import MatchHub
+from .push import send_wicket_pushes
 
 logger = logging.getLogger("krikbuzz.simulator")
 ADVISORY_LOCK_KEY = 0x4B52494B  # "KRIK"
@@ -96,7 +97,15 @@ class Simulator:
             if time.monotonic() - next_deadline > interval:
                 next_deadline = time.monotonic() + interval
             try:
-                await self.game.step(DEFAULT_MATCH_ID)
+                result = await self.game.step(DEFAULT_MATCH_ID)
+                # Wicket Web Push runs after the DB commit and WS publish; slow push never
+                # delays the ball stream because it is a separate task.
+                event = result.get("event") if isinstance(result, dict) else None
+                if event and event.get("wicket"):
+                    self._tasks = [t for t in self._tasks if not t.done()]
+                    self._tasks.append(
+                        asyncio.create_task(send_wicket_pushes(DEFAULT_MATCH_ID, event), name="wicket-push")
+                    )
             except asyncio.CancelledError:
                 raise
             except Exception:

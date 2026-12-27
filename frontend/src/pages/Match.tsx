@@ -238,18 +238,53 @@ function ScorecardPanel() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setRefreshing(true);
+    const cacheKey = `/__kb_scorecard/${encodeURIComponent(matchId)}`;
     apiClient
       .scorecard(matchId)
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return;
         setCard(res);
         setError(null);
+        setSavedAt(null);
+        // Public scorecard only: saved for offline reading. Never chat, profile or tokens.
+        try {
+          if ('caches' in window) {
+            const cache = await caches.open('kb-scorecard-v1');
+            await cache.put(
+              cacheKey,
+              new Response(JSON.stringify({ savedAt: new Date().toISOString(), card: res }), {
+                headers: { 'Content-Type': 'application/json' },
+              }),
+            );
+          }
+        } catch {
+          // storage unavailable
+        }
       })
-      .catch((err) => {
+      .catch(async (err) => {
+        if (cancelled) return;
+        try {
+          if ('caches' in window) {
+            const cache = await caches.open('kb-scorecard-v1');
+            const hit = await cache.match(cacheKey);
+            if (hit) {
+              const saved = await hit.json();
+              if (!cancelled && saved?.card) {
+                setCard(saved.card as Scorecard);
+                setSavedAt(typeof saved.savedAt === 'string' ? saved.savedAt : new Date().toISOString());
+                setError(null);
+                return;
+              }
+            }
+          }
+        } catch {
+          // fall through to error
+        }
         if (!cancelled) setError(err?.message || 'Could not load the scorecard.');
       })
       .finally(() => {
@@ -273,6 +308,11 @@ function ScorecardPanel() {
 
   return (
     <div className="space-y-3">
+      {savedAt && !error && (
+        <div className="rounded-xl border border-warn/35 bg-warnbg px-3.5 py-2 text-xs text-warn" role="status">
+          Offline · showing the scorecard saved at {formatTime(savedAt)}. It may be out of date.
+        </div>
+      )}
       {error && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-wicket/30 bg-wicketbg/50 px-3.5 py-2 text-xs text-[#FFB4B6]" role="alert">
           <span>{error}</span>
@@ -798,7 +838,12 @@ function ChatPanel({ compact = false }: { compact?: boolean }) {
       appendChat({ id: res.id, name: res.name, text: res.text, at: res.at, user_id: res.user_id });
       setText('');
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status === 0) {
+        const reconciled = await reconcileSentMessage(trimmed);
+        if (!reconciled) {
+          setError({ kind: 'other', message: 'Could not send your message. Check your connection.', retryText: trimmed });
+        }
+      } else if (err instanceof ApiError) {
         if (err.status === 429) {
           setError({ kind: 'rate', message: 'Rate limit reached (5 attempts per 10 seconds).' });
           setRetryUntil(Date.now() + (err.retryAfter ?? 10) * 1000);
@@ -819,11 +864,32 @@ function ChatPanel({ compact = false }: { compact?: boolean }) {
           setError({ kind: 'other', message: err.message, retryText: trimmed });
         }
       } else {
-        setError({ kind: 'other', message: 'Could not send your message. Check your connection.', retryText: trimmed });
+        // Uncertain network failure: the message may have been stored before the reply was lost.
+        // Reconcile against chat history before offering a resend, so the fan does not post twice.
+        const reconciled = await reconcileSentMessage(trimmed);
+        if (!reconciled) {
+          setError({ kind: 'other', message: 'Could not send your message. Check your connection.', retryText: trimmed });
+        }
       }
     } finally {
       submittingRef.current = false;
       setBusy(false);
+    }
+  }
+
+  async function reconcileSentMessage(trimmed: string): Promise<boolean> {
+    if (!user) return false;
+    try {
+      const history = await apiClient.chat(matchId);
+      const found = history.messages.find((m) => m.user_id === user.id && m.text === trimmed);
+      if (!found) return false;
+      forceScrollRef.current = true;
+      appendChat(found);
+      setText('');
+      setError(null);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -1031,10 +1097,14 @@ interface AskTurn {
   source?: 'verified_sql' | 'intent_llm' | 'unsupported';
   error?: string;
   pending?: boolean;
+  player?: string | null;
+  staleNote?: string;
+  cycle?: number;
+  innings?: number;
 }
 
 function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { matchId } = useMatch();
+  const { matchId, state } = useMatch();
   const { user } = useAuth();
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<AskTurn[]>([]);
@@ -1042,10 +1112,37 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceHint, setVoiceHint] = useState<string | null>(null);
+  const [lastPlayer, setLastPlayer] = useState<string | null>(null);
   const remaining = useRetryCountdown(retryUntil, () => setRetryUntil(null));
   const recognitionRef = useRef<any>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
+  const lastPlayerRef = useRef<string | null>(null);
+  const snapshotRef = useRef(state.snapshot);
+  snapshotRef.current = state.snapshot;
+
+  function stopRecognition() {
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      try {
+        rec.onend = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.stop?.();
+        rec.abort?.();
+      } catch {
+        // ignore
+      }
+    }
+    setListening(false);
+  }
+
+  function handleClose() {
+    stopRecognition();
+    onClose();
+  }
 
   const speechSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -1055,13 +1152,16 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 
   useEffect(() => {
     return () => {
-      try {
-        recognitionRef.current?.stop?.();
-      } catch {
-        // ignore
-      }
+      stopRecognition();
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) {
+      stopRecognition();
+      setVoiceError(null);
+    }
+  }, [open]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -1075,17 +1175,34 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     submittingRef.current = true;
     setBusy(true);
     setVoiceError(null);
+    setVoiceHint(null);
     const id = retryTurnId || `ask-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const startedSnap = snapshotRef.current;
+    const startedCycle = startedSnap?.cycle;
+    const startedInnings = startedSnap?.innings;
 
     if (retryTurnId) {
-      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, pending: true, error: undefined } : t)));
+      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, pending: true, error: undefined, staleNote: undefined } : t)));
     } else {
-      setTurns((prev) => [...prev, { id, question: trimmed, pending: true }]);
+      setTurns((prev) => [...prev, { id, question: trimmed, pending: true, cycle: startedCycle, innings: startedInnings }]);
       setQuestion('');
     }
 
     try {
-      const res = await apiClient.askDetailed(matchId, trimmed);
+      const res = await apiClient.askDetailed(matchId, trimmed, lastPlayerRef.current);
+      const current = snapshotRef.current;
+      const movedOn =
+        current !== null &&
+        startedCycle !== undefined &&
+        startedInnings !== undefined &&
+        (current.cycle !== startedCycle || current.innings !== startedInnings);
+      const staleNote = movedOn
+        ? `The match moved to cycle ${current!.cycle} (innings ${current!.innings}) while this answer was being prepared. This answer reflects cycle ${startedCycle} (innings ${startedInnings}).`
+        : undefined;
+      if (!staleNote && res.player) {
+        lastPlayerRef.current = res.player;
+        setLastPlayer(res.player);
+      }
       setTurns((prev) =>
         prev.map((t) =>
           t.id === id
@@ -1096,6 +1213,8 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
                 supported: res.supported,
                 intent: res.intent,
                 source: res.source,
+                player: res.player,
+                staleNote,
                 error: undefined,
               }
             : t,
@@ -1131,12 +1250,7 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   function toggleVoice() {
     if (!speechSupported) return;
     if (listening) {
-      try {
-        recognitionRef.current?.stop?.();
-      } catch {
-        // ignore
-      }
-      setListening(false);
+      stopRecognition();
       return;
     }
     const w = window as any;
@@ -1148,29 +1262,53 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     rec.onresult = (event: any) => {
       const transcript = String(event.results?.[0]?.[0]?.transcript || '').trim();
       if (transcript) {
+        // Voice only fills the box. The fan reviews and edits the text before sending.
         setQuestion(transcript.slice(0, 300));
-        void ask(transcript);
+        setVoiceHint('Voice transcript added. Review or edit it, then press Ask.');
+        setVoiceError(null);
       }
-    };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => {
       setListening(false);
-      setVoiceError('Voice input failed. Type your question instead.');
+    };
+    rec.onend = () => {
+      if (recognitionRef.current === rec) recognitionRef.current = null;
+      setListening(false);
+    };
+    rec.onerror = (event: any) => {
+      setListening(false);
+      const code = String(event?.error || '');
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setVoiceError('Microphone permission was denied. Allow microphone access in your browser, or type your question.');
+      } else if (code === 'no-speech') {
+        setVoiceError('No speech detected. Tap the mic and try again, or type your question.');
+      } else if (code === 'audio-capture') {
+        setVoiceError('No microphone was found. Type your question instead.');
+      } else if (code === 'network') {
+        setVoiceError('Voice recognition needs a network connection. Type your question instead.');
+      } else if (code !== 'aborted') {
+        setVoiceError('Voice input stopped. Type your question instead.');
+      }
     };
     recognitionRef.current = rec;
     setListening(true);
     setVoiceError(null);
+    setVoiceHint(null);
     try {
       rec.start();
     } catch {
+      recognitionRef.current = null;
       setListening(false);
+      setVoiceError('Voice input could not start. Type your question instead.');
     }
   }
+
+  const followUps = lastPlayer
+    ? ['How many sixes has he hit?', 'How many fours has he hit?', 'What are his stats?']
+    : SUGGESTED_QUESTIONS.slice(0, 4);
 
   return (
     <Sheet
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title="Ask the Match"
       subtitle="Answers computed from live database stats · AI only interprets phrasing"
       flush
@@ -1276,6 +1414,16 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
                             <p className="leading-relaxed text-fg/95" aria-live="polite">
                               {turn.answer}
                             </p>
+                            {turn.cycle !== undefined && (
+                              <p className="mt-1.5 text-[10px] text-muted tnum">
+                                Answered for cycle {turn.cycle} · innings {turn.innings}
+                              </p>
+                            )}
+                            {turn.staleNote && (
+                              <p className="mt-2 rounded-lg border border-warn/35 bg-warnbg px-2.5 py-1.5 text-[11px] leading-snug text-warn" role="status">
+                                {turn.staleNote}
+                              </p>
+                            )}
                           </>
                         )}
                       </div>
@@ -1287,7 +1435,7 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
                 {!busy && (
                   <div className="pt-1">
                     <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                      {SUGGESTED_QUESTIONS.slice(0, 4).map((q) => (
+                      {followUps.map((q) => (
                         <button
                           key={q}
                           type="button"
@@ -1324,12 +1472,25 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
                     {voiceError}
                   </p>
                 )}
+                {listening && (
+                  <p className="text-xs text-aitext" role="status">
+                    Listening… speak your question. The text goes into the box so you can review it first.
+                  </p>
+                )}
+                {voiceHint && !listening && (
+                  <p className="text-xs text-accent" role="status">
+                    {voiceHint}
+                  </p>
+                )}
                 <div className="flex items-end gap-2">
                   <textarea
                     rows={1}
                     className="input max-h-24 flex-1 resize-none py-2.5 text-sm leading-snug"
                     value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
+                    onChange={(e) => {
+                      setQuestion(e.target.value);
+                      if (voiceHint) setVoiceHint(null);
+                    }}
                     onKeyDown={handleKeyDown}
                     maxLength={300}
                     placeholder="Ask about score, players, overs…"
@@ -1367,13 +1528,21 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
                   <span>
                     {remaining > 0
                       ? `Limit reached · retry in ${remaining}s`
-                      : 'Enter to send · Shift+Enter for new line'}
+                      : listening
+                        ? 'Listening… tap the mic to stop'
+                        : 'Enter to send · Shift+Enter for new line'}
                   </span>
                   {turns.length > 0 && (
                     <button
                       type="button"
                       className="!min-h-[28px] text-[11px] font-medium text-muted hover:text-fg"
-                      onClick={() => setTurns([])}
+                      onClick={() => {
+                        stopRecognition();
+                        setTurns([]);
+                        setLastPlayer(null);
+                        lastPlayerRef.current = null;
+                        setVoiceHint(null);
+                      }}
                     >
                       Clear
                     </button>
@@ -1521,7 +1690,7 @@ function MatchScreen() {
           </Link>
           <div className="min-w-0">
             <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">{snapshot.title}</h1>
-            <p className="text-[11px] text-muted">Live demo match · always on</p>
+            <p className="text-[11px] text-muted">Simulated T20 · always on</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -1566,7 +1735,7 @@ function MatchScreen() {
           <div className="mt-1 overflow-hidden rounded-xl border border-line bg-card">
             <div
               ref={tabListRef}
-              className="flex overflow-x-auto no-scrollbar"
+              className="flex w-full"
               role="tablist"
               aria-label="Match sections"
             >
@@ -1587,7 +1756,7 @@ function MatchScreen() {
                 >
                   {tab.label}
                   {activeTab === tab.key && (
-                    <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent" aria-hidden="true" />
+                    <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" aria-hidden="true" />
                   )}
                 </button>
               ))}

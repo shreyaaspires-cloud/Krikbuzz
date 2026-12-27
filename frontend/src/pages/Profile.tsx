@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, apiClient } from '../api';
 import { useAuth } from '../auth';
@@ -40,6 +40,168 @@ export function PredictionHistoryList({ history, limit = 20 }: { history: Predic
         );
       })}
     </ul>
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = window.atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+/** Opt-in Wicket Web Push. Never requests permission on mount; only on the explicit button press. */
+function WicketPushCard() {
+  const supported = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window,
+    [],
+  );
+  const [server, setServer] = useState<{ enabled: boolean; public_key: string | null } | null>(null);
+  const [subscribed, setSubscribed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .pushConfig()
+      .then((cfg) => {
+        if (!cancelled) setServer(cfg);
+      })
+      .catch(() => {
+        if (!cancelled) setServer({ enabled: false, public_key: null });
+      });
+    if (supported) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then(async (reg) => {
+          const sub = reg ? await reg.pushManager.getSubscription() : null;
+          if (!cancelled) setSubscribed(Boolean(sub));
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [supported]);
+
+  async function enable() {
+    if (!supported || !server?.enabled || !server.public_key) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setError('Notifications were not allowed. Allow them in your browser site settings, then try again.');
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ||
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(server.public_key) as BufferSource,
+        }));
+      const json: any = sub.toJSON();
+      if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
+        throw new Error('The browser did not return a complete push subscription.');
+      }
+      await apiClient.pushSubscribe({
+        endpoint: json.endpoint,
+        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+      });
+      setSubscribed(true);
+      setMessage('Wicket alerts are on for this browser.');
+    } catch (err) {
+      setError((err as any)?.message || 'Could not turn on wicket alerts.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) {
+        try {
+          await apiClient.pushUnsubscribe(sub.endpoint);
+        } catch {
+          // still remove the browser subscription
+        }
+        await sub.unsubscribe();
+      }
+      setSubscribed(false);
+      setMessage('Wicket alerts are off for this browser.');
+    } catch (err) {
+      setError((err as any)?.message || 'Could not turn off wicket alerts.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card mt-4 p-4 sm:p-5" aria-label="Wicket alerts">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-fg">Wicket alerts</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            Get a Web Push notification on this device when a wicket falls in the demo match. We never ask for
+            notification permission when the page loads.
+          </p>
+        </div>
+        {subscribed && (
+          <span className="shrink-0 rounded-full border border-accent/35 bg-accent/12 px-2.5 py-0.5 text-[10px] font-semibold text-accent">
+            On
+          </span>
+        )}
+      </div>
+
+      {error && (
+        <p className="mt-2.5 text-xs text-[#FFB4B6]" role="alert">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p className="mt-2.5 text-xs text-accent" role="status">
+          {message}
+        </p>
+      )}
+
+      <div className="mt-3">
+        {!supported ? (
+          <p className="text-xs text-muted">
+            This browser does not support Web Push here. On iPhone or iPad, add Krikbuzz to the Home Screen first.
+          </p>
+        ) : server === null ? (
+          <p className="text-xs text-muted">Checking availability…</p>
+        ) : !server.enabled ? (
+          <p className="text-xs text-muted">
+            Wicket alerts are not configured on this server yet. An administrator needs to set the VAPID keys.
+          </p>
+        ) : subscribed ? (
+          <button type="button" className="btn-ghost !min-h-[40px] !px-3.5 text-xs" onClick={() => void disable()} disabled={busy}>
+            {busy ? 'Turning off…' : 'Turn off wicket alerts'}
+          </button>
+        ) : (
+          <button type="button" className="btn-primary !min-h-[40px] !px-3.5 text-xs" onClick={() => void enable()} disabled={busy}>
+            {busy ? 'Turning on…' : 'Turn on wicket alerts'}
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -175,6 +337,8 @@ export default function ProfilePage() {
           )}
         </div>
       </section>
+
+      <WicketPushCard />
 
       {user.role === 'admin' && (
         <p className="mt-3 text-center text-xs text-muted">

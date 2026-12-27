@@ -305,6 +305,7 @@ class Game:
                             "wickets": e.wickets,
                             "overs": overs_display(e.legal_balls),
                             "highlights": highlights,
+                            "phrased_by": "facts",
                         }
                         await db.execute(
                             text(
@@ -319,6 +320,7 @@ class Game:
                             "cycle": cycle_id,
                             "innings": innings_no,
                             "highlights": highlights,
+                            "phrased_by": "facts",
                         }
                         if trans.new_cycle:
                             await db.execute(
@@ -1147,6 +1149,398 @@ class Game:
                     "wickets": s.get("wickets"),
                     "overs": s.get("overs"),
                     "batting_team_name": TEAMS.get(s.get("batting_team", ""), ""),
+                    "phrased_by": s.get("phrased_by", "facts"),
                 }
             )
         return out
+
+    # ------------------------------------------------------- archive & recaps
+    async def list_highlights(
+        self, db: AsyncSession, match_id: str, limit: int = 8, before: int | None = None
+    ) -> dict[str, Any]:
+        """Completed cycles only, newest ended_at and cycle_id first, bounded cursor query."""
+        exists = (await db.execute(text("SELECT 1 FROM krikbuzz.matches WHERE id=:m"), {"m": match_id})).first()
+        if exists is None:
+            raise ApiError(404, "match_not_found", "Match not found")
+        params: dict[str, Any] = {"m": match_id, "limit": limit + 1}
+        cursor_sql = ""
+        if before is not None:
+            cursor_sql = " AND c.cycle_id < :before"
+            params["before"] = before
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT c.cycle_id, c.ended_at, c.result, c.team_first, c.team_second, "
+                    "EXISTS (SELECT 1 FROM krikbuzz.innings_summaries s "
+                    " WHERE s.match_id=c.match_id AND s.cycle_id=c.cycle_id) AS has_summary "
+                    "FROM krikbuzz.cycles c WHERE c.match_id=:m AND c.status='completed'"
+                    + cursor_sql
+                    + " ORDER BY c.ended_at DESC NULLS LAST, c.cycle_id DESC LIMIT :limit"
+                ),
+                params,
+            )
+        ).mappings().all()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        items: list[dict[str, Any]] = []
+        for r in rows:
+            cycle_id = int(r["cycle_id"])
+            inns = (
+                await db.execute(
+                    text(
+                        "SELECT innings, batting_team, bowling_team, runs, wickets, legal_balls, target "
+                        "FROM krikbuzz.innings WHERE match_id=:m AND cycle_id=:c ORDER BY innings ASC"
+                    ),
+                    {"m": match_id, "c": cycle_id},
+                )
+            ).mappings().all()
+            innings_list = [
+                {
+                    "innings": int(i["innings"]),
+                    "batting_team": i["batting_team"],
+                    "batting_team_name": TEAMS.get(i["batting_team"], ""),
+                    "bowling_team": i["bowling_team"],
+                    "bowling_team_name": TEAMS.get(i["bowling_team"], ""),
+                    "runs": int(i["runs"]),
+                    "wickets": int(i["wickets"]),
+                    "overs": overs_display(int(i["legal_balls"])),
+                    "target": i["target"],
+                }
+                for i in inns
+            ]
+            result = r["result"] or "Match completed"
+            items.append(
+                {
+                    "cycle": cycle_id,
+                    "completed_at": iso(r["ended_at"]),
+                    "teams": [
+                        TEAMS.get(r["team_first"], r["team_first"]),
+                        TEAMS.get(r["team_second"], r["team_second"]),
+                    ],
+                    "team_codes": [r["team_first"], r["team_second"]],
+                    "innings": innings_list,
+                    "result": result,
+                    "headline": result,
+                    "summary_available": bool(r["has_summary"]),
+                }
+            )
+        next_cursor = items[-1]["cycle"] if has_more and items else None
+        return {"items": items, "next_cursor": next_cursor}
+
+    async def _over_ball_chips(
+        self, db: AsyncSession, match_id: str, cycle: int, innings_no: int, over_no: int
+    ) -> tuple[list[str], int | None]:
+        rows = (
+            await db.execute(
+                text(
+                    "SELECT seq, kind, bat_runs, wicket FROM krikbuzz.balls "
+                    "WHERE match_id=:m AND cycle_id=:c AND innings=:i AND over_no=:o ORDER BY seq ASC"
+                ),
+                {"m": match_id, "c": cycle, "i": innings_no, "o": over_no},
+            )
+        ).mappings().all()
+        chips: list[str] = []
+        first_seq: int | None = None
+        for r in rows:
+            if first_seq is None:
+                first_seq = int(r["seq"])
+            if r["wicket"]:
+                chips.append("W")
+            elif r["kind"] == "wide":
+                chips.append("wd")
+            elif r["kind"] == "no_ball":
+                chips.append("nb")
+            else:
+                chips.append(str(int(r["bat_runs"])))
+        return chips, first_seq
+
+    async def get_highlight_recap(self, db: AsyncSession, match_id: str, cycle: int) -> dict[str, Any]:
+        """Frozen recap for one completed cycle; live scores never change these totals."""
+        exists = (await db.execute(text("SELECT 1 FROM krikbuzz.matches WHERE id=:m"), {"m": match_id})).first()
+        if exists is None:
+            raise ApiError(404, "match_not_found", "Match not found")
+        cycle_row = (
+            await db.execute(
+                text(
+                    "SELECT cycle_id, status, ended_at, result, team_first, team_second "
+                    "FROM krikbuzz.cycles WHERE match_id=:m AND cycle_id=:c"
+                ),
+                {"m": match_id, "c": cycle},
+            )
+        ).mappings().first()
+        if cycle_row is None:
+            raise ApiError(404, "highlight_not_found", "That match recap does not exist.")
+        if cycle_row["status"] != "completed":
+            raise ApiError(404, "highlight_not_completed", "This recap is available only after the match is complete.")
+        params = {"m": match_id, "c": cycle}
+        inns = (
+            await db.execute(
+                text(
+                    "SELECT innings, batting_team, bowling_team, runs, wickets, legal_balls, target "
+                    "FROM krikbuzz.innings WHERE match_id=:m AND cycle_id=:c ORDER BY innings ASC"
+                ),
+                params,
+            )
+        ).mappings().all()
+        innings_list = [
+            {
+                "innings": int(i["innings"]),
+                "batting_team": i["batting_team"],
+                "batting_team_name": TEAMS.get(i["batting_team"], ""),
+                "bowling_team": i["bowling_team"],
+                "batting_team_code": i["batting_team"],
+                "runs": int(i["runs"]),
+                "wickets": int(i["wickets"]),
+                "overs": overs_display(int(i["legal_balls"])),
+                "target": i["target"],
+            }
+            for i in inns
+        ]
+
+        top_bat = (
+            await db.execute(
+                text(
+                    "SELECT batter_id, SUM(bat_runs)::int AS runs, "
+                    "COUNT(*) FILTER (WHERE kind <> 'wide')::int AS balls, "
+                    "COUNT(*) FILTER (WHERE bat_runs=4)::int AS fours, "
+                    "COUNT(*) FILTER (WHERE bat_runs=6)::int AS sixes "
+                    "FROM krikbuzz.balls WHERE match_id=:m AND cycle_id=:c "
+                    "GROUP BY batter_id HAVING COUNT(*) FILTER (WHERE kind <> 'wide') > 0 "
+                    "ORDER BY runs DESC, balls ASC, batter_id ASC LIMIT 1"
+                ),
+                params,
+            )
+        ).mappings().first()
+        top_batter = None
+        if top_bat:
+            bl = int(top_bat["balls"] or 0)
+            br = int(top_bat["runs"] or 0)
+            top_batter = {
+                "id": top_bat["batter_id"],
+                "name": PLAYER_NAMES.get(top_bat["batter_id"], top_bat["batter_id"]),
+                "runs": br,
+                "balls": bl,
+                "fours": int(top_bat["fours"] or 0),
+                "sixes": int(top_bat["sixes"] or 0),
+                "strike_rate": round(100 * br / bl, 2) if bl else 0.0,
+            }
+
+        best_bowl = (
+            await db.execute(
+                text(
+                    "SELECT bowler_id, COUNT(*) FILTER (WHERE wicket)::int AS wickets, "
+                    "COALESCE(SUM(bat_runs + extras), 0)::int AS runs, "
+                    "COUNT(*) FILTER (WHERE legal)::int AS balls "
+                    "FROM krikbuzz.balls WHERE match_id=:m AND cycle_id=:c "
+                    "GROUP BY bowler_id HAVING COUNT(*) FILTER (WHERE legal) > 0 "
+                    "ORDER BY wickets DESC, runs ASC, bowler_id ASC LIMIT 1"
+                ),
+                params,
+            )
+        ).mappings().first()
+        best_bowling = None
+        if best_bowl:
+            bw_balls = int(best_bowl["balls"] or 0)
+            bw_runs = int(best_bowl["runs"] or 0)
+            best_bowling = {
+                "id": best_bowl["bowler_id"],
+                "name": PLAYER_NAMES.get(best_bowl["bowler_id"], best_bowl["bowler_id"]),
+                "wickets": int(best_bowl["wickets"] or 0),
+                "runs": bw_runs,
+                "overs": overs_display(bw_balls),
+                "balls": bw_balls,
+                "economy": round(6 * bw_runs / bw_balls, 2) if bw_balls else 0.0,
+            }
+
+        # Three verified moments, best candidate per kind across both innings.
+        pool: list[dict[str, Any]] = []
+        for i in inns:
+            inn_no = int(i["innings"])
+            team_name = TEAMS.get(i["batting_team"], "")
+            hs = await self._compute_highlights(db, match_id, cycle, inn_no)
+            for h in hs:
+                kind = h.get("kind")
+                if kind == "note":
+                    continue
+                detail: list[str] = []
+                over_val: int | None = None
+                seq_val: int | None = None
+                metric = 0
+                if kind == "top_scorer":
+                    row = (
+                        await db.execute(
+                            text(
+                                "SELECT batter_id, SUM(bat_runs)::int AS runs, "
+                                "COUNT(*) FILTER (WHERE kind <> 'wide')::int AS balls, "
+                                "COUNT(*) FILTER (WHERE bat_runs=4)::int AS fours, "
+                                "COUNT(*) FILTER (WHERE bat_runs=6)::int AS sixes "
+                                "FROM krikbuzz.balls WHERE match_id=:m AND cycle_id=:c AND innings=:i "
+                                "GROUP BY batter_id ORDER BY runs DESC, balls ASC, batter_id ASC LIMIT 1"
+                            ),
+                            {**params, "i": inn_no},
+                        )
+                    ).mappings().first()
+                    if row:
+                        bl = int(row["balls"] or 0)
+                        br = int(row["runs"] or 0)
+                        metric = br
+                        sr = round(100 * br / bl, 2) if bl else 0.0
+                        detail.append(
+                            f"{row['runs']} runs from {row['balls']} balls ({row['fours']} fours, {row['sixes']} sixes, strike rate {sr:.2f})."
+                        )
+                        shots = (
+                            await db.execute(
+                                text(
+                                    "SELECT seq, over_no, ball_in_over, bat_runs FROM krikbuzz.balls "
+                                    "WHERE match_id=:m AND cycle_id=:c AND innings=:i AND batter_id=:p "
+                                    "AND bat_runs IN (4,6) ORDER BY seq ASC LIMIT 5"
+                                ),
+                                {**params, "i": inn_no, "p": row["batter_id"]},
+                            )
+                        ).mappings().all()
+                        for shot in shots:
+                            detail.append(f"Over {shot['over_no']}.{shot['ball_in_over']}: {shot['bat_runs']} runs.")
+                        if shots:
+                            seq_val = int(shots[0]["seq"])
+                            over_val = int(shots[0]["over_no"])
+                elif kind == "best_bowler":
+                    row = (
+                        await db.execute(
+                            text(
+                                "SELECT bowler_id, COUNT(*) FILTER (WHERE wicket)::int AS wickets, "
+                                "COALESCE(SUM(bat_runs + extras), 0)::int AS runs, "
+                                "COUNT(*) FILTER (WHERE legal)::int AS balls "
+                                "FROM krikbuzz.balls WHERE match_id=:m AND cycle_id=:c AND innings=:i "
+                                "GROUP BY bowler_id ORDER BY wickets DESC, runs ASC, bowler_id ASC LIMIT 1"
+                            ),
+                            {**params, "i": inn_no},
+                        )
+                    ).mappings().first()
+                    if row:
+                        bl = int(row["balls"] or 0)
+                        br = int(row["runs"] or 0)
+                        metric = int(row["wickets"] or 0) * 1000 - br
+                        econ = round(6 * br / bl, 2) if bl else 0.0
+                        detail.append(
+                            f"{overs_display(bl)} overs, {row['runs']} runs, {row['wickets']} wicket(s), economy {econ:.2f}."
+                        )
+                        wkts = (
+                            await db.execute(
+                                text(
+                                    "SELECT seq, over_no, ball_in_over, wicket_type FROM krikbuzz.balls "
+                                    "WHERE match_id=:m AND cycle_id=:c AND innings=:i AND bowler_id=:p AND wicket "
+                                    "ORDER BY seq ASC LIMIT 5"
+                                ),
+                                {**params, "i": inn_no, "p": row["bowler_id"]},
+                            )
+                        ).mappings().all()
+                        for w in wkts:
+                            detail.append(f"Over {w['over_no']}.{w['ball_in_over']}: wicket ({w['wicket_type']}).")
+                        if wkts:
+                            seq_val = int(wkts[0]["seq"])
+                            over_val = int(wkts[0]["over_no"])
+                elif kind == "biggest_over":
+                    row = (
+                        await db.execute(
+                            text(
+                                "SELECT over_no, runs FROM krikbuzz.overs "
+                                "WHERE match_id=:m AND cycle_id=:c AND innings=:i AND state='completed' "
+                                "ORDER BY runs DESC, over_no ASC LIMIT 1"
+                            ),
+                            {**params, "i": inn_no},
+                        )
+                    ).mappings().first()
+                    if row:
+                        over_val = int(row["over_no"])
+                        metric = int(row["runs"] or 0)
+                        chips, first_seq = await self._over_ball_chips(db, match_id, cycle, inn_no, over_val)
+                        detail.append(f"Over {over_val} of innings {inn_no}: " + ", ".join(chips) + f" ({row['runs']} runs).")
+                        seq_val = first_seq
+                pool.append(
+                    {
+                        "kind": kind,
+                        "text": h["text"],
+                        "innings": inn_no,
+                        "team_name": team_name,
+                        "over": over_val,
+                        "seq": seq_val,
+                        "detail": detail,
+                        "_metric": metric,
+                    }
+                )
+        selected: list[dict[str, Any]] = []
+        for wanted in ("top_scorer", "best_bowler", "biggest_over"):
+            cands = [m for m in pool if m["kind"] == wanted and m not in selected]
+            if cands:
+                selected.append(max(cands, key=lambda m: m["_metric"]))
+        if len(selected) < 3:
+            for m in sorted(pool, key=lambda m: m["_metric"], reverse=True):
+                if m not in selected:
+                    selected.append(m)
+                if len(selected) == 3:
+                    break
+        moments = [{k: v for k, v in m.items() if k != "_metric"} for m in selected[:3]]
+
+        over_rows = (
+            await db.execute(
+                text(
+                    "SELECT innings, over_no, COALESCE(SUM(bat_runs + extras), 0)::int AS runs, "
+                    "COUNT(*) FILTER (WHERE wicket)::int AS wickets "
+                    "FROM krikbuzz.balls WHERE match_id=:m AND cycle_id=:c "
+                    "GROUP BY innings, over_no ORDER BY innings ASC, over_no ASC"
+                ),
+                params,
+            )
+        ).mappings().all()
+        over_chart = [
+            {
+                "innings": int(r["innings"]),
+                "over": int(r["over_no"]),
+                "runs": int(r["runs"]),
+                "wickets": int(r["wickets"]),
+            }
+            for r in over_rows
+        ]
+        over_chart_text = [
+            f"Innings {o['innings']}, over {o['over']}: {o['runs']} runs, {o['wickets']} wicket(s)."
+            for o in over_chart
+        ]
+
+        summary_rows = (
+            await db.execute(
+                text(
+                    "SELECT innings, summary FROM krikbuzz.innings_summaries "
+                    "WHERE match_id=:m AND cycle_id=:c ORDER BY innings ASC"
+                ),
+                params,
+            )
+        ).mappings().all()
+        summaries = [
+            {
+                "innings": int(r["innings"]),
+                "highlights": (r["summary"] or {}).get("highlights", []),
+                "phrased_by": (r["summary"] or {}).get("phrased_by", "facts"),
+            }
+            for r in summary_rows
+        ]
+        result = cycle_row["result"] or "Match completed"
+        return {
+            "available": True,
+            "match_id": match_id,
+            "cycle": cycle,
+            "completed_at": iso(cycle_row["ended_at"]),
+            "teams": [
+                TEAMS.get(cycle_row["team_first"], cycle_row["team_first"]),
+                TEAMS.get(cycle_row["team_second"], cycle_row["team_second"]),
+            ],
+            "team_codes": [cycle_row["team_first"], cycle_row["team_second"]],
+            "result": result,
+            "headline": result,
+            "innings": innings_list,
+            "top_batter": top_batter,
+            "best_bowling": best_bowling,
+            "moments": moments,
+            "over_chart": over_chart,
+            "over_chart_text": over_chart_text,
+            "summaries": summaries,
+        }

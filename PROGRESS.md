@@ -1,65 +1,126 @@
-# Krikbuzz Live — Audit, Repair & UI/UX Overhaul Progress
+# Krikbuzz Live — Repair Pass Progress (Freebuff repair document)
 
-## Phase 1 — Audit & Repair (Completed)
-- **Root cause — Fan Chat HTTP 503**: `.env` does not configure `GEMINI_API_KEY` + `GEMINI_MODEL` (or optional `GROQ_API_KEY` + `GROQ_MODEL`), so `AIService._build_providers()` initialized zero providers (`ai providers=[]`). Previously initialization errors were silently swallowed (`except Exception: pass`) with no logs.
-- **Root cause — Ask the Match gaps**: Core SQL routing worked, but missed natural phrasings (`6s`, `4s`, `CRR`, `RRR`, `top batter`, `wicket taker`, `target`, `balls left`), substring-matched player names without word boundaries, dropped fours/sixes/economy/ball-by-ball details from responses, lacked `X-Ask-Supported` / `X-Ask-Intent` / `X-Ask-Source` metadata headers (preserving exact `{"answer"}` JSON contract), and the UI dropped conversation history, retry, typing state, and Enter/Shift+Enter UX.
-- **Root cause — Realtime Chat alignment bug**: `liveReducer` dropped `user_id` when a REST `postChat` response arrived after the WebSocket broadcast with the same `id`, misaligning the current user's own messages.
-- **Fixes applied**:
-  - `backend/app/ai.py`: Structured warning logs for provider init/partial config/rate-limit cooldowns/failures (never logging secrets), `status_summary()`, stronger normalization/obfuscation local blocklist (`f*ck`, `chut1ya`, `fuuuuck`, `b.c.`) while preserving false-positive safety and fail-closed HTTP 503 behavior.
-  - `backend/app/ask.py`: Word-boundary player matching, expanded natural phrasings for all 9 supported intents, richer SQL-verified details (fours/sixes/SR, economy, over ball chips + in-progress indicator), exact singular/plural grammar (`1 six` vs `2 sixes`), graceful unsupported message, and `answer_question_detailed()` returning `AskResult`.
-  - `backend/app/routes.py` & `backend/app/main.py`: Clearer HTTP 503 moderation message when unconfigured vs transiently unavailable; `X-Ask-Supported`, `X-Ask-Intent`, `X-Ask-Source` response headers while keeping `POST /api/matches/:id/ask` body strictly `{"answer": string}`; CORS `expose_headers` updated to include `Retry-After` and `X-Ask-*`.
-  - `frontend/src/api.ts`: Added `askDetailed()` preserving `ask()`.
-  - `frontend/src/realtime.tsx`: Fixed `chat` dedupe to merge `user_id` when REST arrives after WS.
-  - `backend/tests/test_ask.py` & `backend/tests/test_chat.py`: Added tests for expanded Ask phrasings, metadata headers, obfuscated blocklist evasions, benign false-positive safety, and moderation fallback provider on HTTP 429.
-- **Verification**: `pytest tests/test_ask.py tests/test_chat.py tests/test_ai.py -q` — 42 passed (41 in full targeted batch + updated six-roll case verified passing). Baseline suite prior to edits: 75 passed. Frontend vitest baseline: 17 passed.
+This pass repaired the existing repository in place. It kept the stack, data and working
+features. The earlier styling round (previous phases 1–8) is preserved in git history; this
+file records the repair pass against `Krikbuzz-Freebuff-Repair.md`.
 
-## Phase 2 — Design System (Completed)
-- Standardized exact design tokens in `frontend/tailwind.config.js` and `frontend/src/index.css`: background `#07120F`, primary card `#101C19`, secondary card `#0B1713`, subtle green-grey borders `#1B2E28`/`#264037`, emerald accent `#3DDC84`, AI purple `#8B5CF6`, wicket red `#E5484D`, primary text `#F3F7F5`, secondary text `#A7B5B0`.
-- Added Inter Variable score/display hierarchy utilities (`.score-display`, `.section-label`, `.tnum`), restrained dark scrollbars, `.btn-ai`, `.btn-danger-ghost`, `.bucket-card` selection states, `.no-scrollbar`, and reduced-motion-safe animations (`chip-in`, `fade-up`, `dot-bounce`).
-- Added `teamBadgeTone()` and `predictionStateInfo()` helpers in `frontend/src/utils.ts` for consistent team monograms and Open/Submitted/Locked/Correct/Partial/Incorrect/Voided badges.
-- **Verification**: `npm run build` (`tsc --noEmit && vite build`) succeeded cleanly (`index-DwH_rfX0.css` 30.09 kB, `index-YNgyD3kz.js` 236.01 kB).
-## Phase 3 — Home & Responsive Navigation (Completed)
-- Upgraded `frontend/src/components.tsx`:
-  - Crisp `Logo` and `TopBar` with desktop navigation (`Home`, `Match`, `Leaderboard`, `Profile`), active `aria-current="page"`, and zero dead controls.
-  - Upgraded mobile `BottomNav` to 4 accessible 48px targets: `Home`, `Match`, `Leaderboard`, `Profile`, with safe-area padding.
-  - Added `TeamBadge` fictional monograms (`MB` / `CG` — no fake flags).
-  - Upgraded `ScoreStrip` to sticky compact layout (`sticky top-14 lg:top-16`), passing real connection `status`, `CRR`, `RRR`/target in second innings, `aria-live="polite"`, and Free Hit badge.
-  - Upgraded `BallFeedItem` with restrained boundary/wicket left-accent highlights, score column on desktop, and strict `AI` badge only for genuine `commentary_status === 'ai'`.
-  - Upgraded `LeaderboardList` with subtle top-3 rank circle styling (no excessive trophy graphics) and clear current-user highlight.
-  - Upgraded `Sheet` to flex-column `dvh`-aware layout with fixed header and scrollable body for proper mobile keyboard UX.
-- Redesigned `frontend/src/pages/Home.tsx`: removed duplicate live badge and blur blob; clean hero heading `"Live cricket, right now."`, prominent single live match card with Watch Live CTA, 3 responsive feature cards (`Predict the next over`, `Fan Chat`, `Leaderboard`), and concise free-points footer.
-- Aligned `frontend/src/pages/AuthPages.tsx` spacing and container tokens.
-- **Verification**: `npm run build` succeeded cleanly (`index-BDla7xVt.css` 34.80 kB, `index-DKy5Q-XO.js` 241.73 kB).
-## Phase 4 — Live Match Centre (Completed)
-- Upgraded `LivePanel`: compact crease table for striker/non-striker (R, B, 4s, 6s, SR, strike indicator) + bowling figures strip (O-R-W, Econ) + Free Hit banner; `This over` card with live over-runs total and `chip-in` pop animation on newest delivery; restrained purple `btn-ai` Ask the Match entry point; recent deliveries card with key-moment highlights.
-- Upgraded `ScorecardPanel`: horizontally scrollable responsive tables (`min-w-[350px]` batting, `min-w-[310px]` bowling) preventing overflow on 320px screens, striker indicator, Extras (`wd`, `nb`), Total, Yet to bat, smooth non-flashing live updates with subtle pulse indicator, and inline retry bar on refresh failure. No untracked stats (maidens omitted).
-- Upgraded `CommentaryPanel`: honest delivery/AI line count header, `All` vs `4s · 6s · W` filter toggle, and distinctive key-moment styling via `BallFeedItem`.
-- Upgraded match tabs with keyboard navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`, roving `tabIndex`), horizontal scrolling (`.no-scrollbar`), sticky `ScoreStrip` across all tabs on mobile and desktop, and offline/reconnecting banner with Retry button.
-- **Verification**: `npm run build` succeeded cleanly (`index-BoRMHeLt.css` 36.27 kB, `index-DKeRuUrI.js` 247.69 kB).
-## Phase 5 — Predictions & Leaderboard (Completed)
-- Upgraded `PredictPanel` in `frontend/src/pages/Match.tsx`: Open/Locked status badge, selectable radio-group buckets (`0–5`, `6–10`, `11+`) with compact selection animation and dedicated `Submit Prediction` button (prevents accidental mis-taps), resets selection on over rollover, displays active locked over pick and latest scored/voided result banner with points earned, inline retry bar on load failure, admin notice, HTTP 429 countdown, and HTTP 409 lock refresh.
-- Upgraded `PredictionHistoryList` in `frontend/src/pages/Profile.tsx` to use `predictionStateInfo()` for crisp distinct states: `Submitted`, `Locked`, `Correct +10`, `Partial +3`, `Incorrect 0`, `Voided`.
-- Upgraded `frontend/src/pages/Leaderboard.tsx`: single cumulative list (no unsupported Overall tab), `"Your position"` summary card when signed in and ranked, restrained top-3 ranked cards (no excessive trophy graphics), loading skeletons, error retry, and honest tie-breaking/scope note.
-- **Verification**: `npm run build` succeeded cleanly (`index-Y3YzBERx.css` 38.21 kB, `index-CvA7P8_J.js` 253.32 kB).
-## Phase 6 — Chat & Ask Assistant (Completed)
-- Overhauled `ChatPanel` in `frontend/src/pages/Match.tsx`: compact scrollable container (`h-60` on desktop rail, `h-[min(46dvh,380px)]` on mobile), smart auto-scroll (does not yank reader while scrolled up), `initials()` avatars, aligned message bubbles (`You` right-aligned emerald tint), honest presence (`{count} online` or `Presence unavailable`, never fabricated), distinct moderation/rate-limit notice cards (never styled as user messages), Retry action on 503/network failures, sticky `<textarea>` composer supporting Enter to send and Shift+Enter for newline, `0/200` counter with amber/red thresholds, spinner while moderating, and admin notice.
-- Overhauled `AskSheet` in `frontend/src/pages/Match.tsx`: flex-column `Sheet` with sticky bottom composer safe above mobile keyboard, full session conversation thread, suggested question chips + quick follow-ups, distinct user vs AI bubbles, animated three-dot typing indicator, duplicate-submit ref lock, Enter/Shift+Enter support, per-turn error + Retry button, `Clear` button, optional voice input (hidden if unsupported), and honest source badges (`Verified match data`, `AI-interpreted · SQL stats`, `Unsupported question`).
-- **Verification**: `npm run build` succeeded cleanly (`index-Bw9aHIqU.css` 39.85 kB, `index-kf5SBIo7.js` 261.34 kB).
-## Phase 7 — Profile & Remaining States (Completed)
-- Polished `frontend/src/pages/Profile.tsx`: highlighted initials avatar, user name/email/role badge, emphasized total points card, predictions total, accuracy (shows `—` when zero scored predictions instead of misleading `0%`), exact hits, scored/pending/voided breakdown caption, distinct prediction history states, error retry, admin link to live match, and restrained danger-ghost `Log out` button. Zero dead controls.
-- Bumped service worker shell cache in `frontend/public/sw.js` from `krikbuzz-shell-v1` to `krikbuzz-shell-v2`.
-- Added unit tests in `frontend/src/utils.test.ts` (`predictionStateInfo`, `teamBadgeTone`) and `frontend/src/realtime.test.ts` (late `user_id` merge on chat dedupe).
-- **Verification**: `npm run build` succeeded cleanly (`index-Dl4RqpP7.css` 40.48 kB, `index-Ce3Hriqp.js` 262.78 kB); Vitest ran **19/19 passed** (note sandbox emits non-fatal EPERM warning probing `C:\Users\ruchi\package.json` for `jsdom`).
-## Phase 8 — Final Verification (Completed)
-- **Full backend test suite**: `pytest -q` -> **78 passed in 196.18s** (0 failures).
-- **Ask singular/plural grammar polish**: Updated `backend/app/ask.py` (`top_scorer` and `player_stats`) to render `1 four` / `1 six` cleanly; re-verified `pytest tests/test_ask.py -q` -> **13 passed in 49.70s**.
-- **Frontend production build**: `npm run build` (`tsc --noEmit && vite build`) -> succeeded cleanly (`index-Dl4RqpP7.css` 40.48 kB, `index-Ce3Hriqp.js` 262.78 kB).
-- **Frontend unit tests**: `npm test` (`vitest run`) -> **19 passed** (`src/utils.test.ts` 7, `src/realtime.test.ts` 12); sandbox emitted a non-fatal EPERM warning probing `C:\Users\ruchi\package.json`.
-- **Live localhost API verification (`http://127.0.0.1:8000`)**:
-  - `GET /api/health` -> `200 {"status": "ok"}`
-  - `GET /api/matches/demo` -> `200` (live cycle 20, innings 2, real score & target)
-  - `GET /api/matches/demo/scorecard` -> `200`, `adds_up=True`
-  - `POST /api/matches/demo/ask` -> verified all 9 intents (`score`, `top_scorer`, `top_wicket_taker`, `run_rate`, `sixes`, `fours`, `last_over`, `required_rate`, plus unsupported refusal) returning exact `{"answer"}` JSON keys and accurate `X-Ask-Supported` / `X-Ask-Intent` / `X-Ask-Source` headers.
-  - `POST /api/matches/demo/chat` -> local obfuscated blocklist (`f*ck this`) returned `422 abusive_message`; unconfigured AI provider returned fail-closed `503 moderation_unavailable` with clear message; 6th attempt returned `429 rate_limited` with `Retry-After: 10`. Temporary QA test user cleaned up afterward.
-- **Automated browser viewport QA**: NOT executed — Chrome remote debugging was unavailable (`DevToolsActivePort` not found at `C:\Users\ruchi\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`). Needs manual check or re-run once Chrome remote debugging is enabled at `chrome://inspect/#remote-debugging`.
-- **Configuration note**: `.env` currently lacks `GEMINI_API_KEY` + `GEMINI_MODEL` (and optional `GROQ_API_KEY` + `GROQ_MODEL`). Contextual AI moderation and AI-generated commentary remain safely fail-closed (`503` / deterministic `fallback`) until those keys are supplied.
+## Phase 1 — Baseline audit
+- Checked git status/branch (`master`), existing commits, PROGRESS.md, Dockerfile, `.env.example`,
+  docs and implementation. No working files discarded.
+- Captured baseline screenshots at 390px and 1440px: `docs/screenshots/before/{home-1440,home-390,live-390,chat-390,ask-390}.png`.
+- Confirmed no AI provider credentials exist in the environment; no Docker CLI, no Redis, no
+  hosting credentials. Local Postgres runs on `127.0.0.1:59115` with database `krikbuzz`.
+
+## Phase 2 — Fan Chat
+- Server: kept 1–200 chars, 5 attempts / 10 s BEFORE AI, 429 + `Retry-After`, 422 for blocklist,
+  503 fail closed. Added sanitized error classes (`ProviderError.safe()`), per-provider moderation
+  validation with fallthrough to the next provider, new server-only OpenAI-compatible adapter
+  (`LLM_BASE_URL` incl. `/v1`, `LLM_MODEL`, optional `LLM_API_KEY`), admin-only
+  `GET /api/admin/ai/status` and `POST /api/admin/ai/probe`. Public `/api/health` unchanged.
+- Chat REST, history and WS now consistently include the public author `user_id`; reducer merges
+  by id in either arrival order and keeps `user_id`.
+- Frontend: on an uncertain network failure the composer reconciles chat history for the fan's
+  own message before offering Retry (no duplicate posts); drafts and temporary-service failure vs
+  rejected-message notices kept; sticky composer.
+- Verified in browser (390px): logged in as a fan, saw "2 online", typed "Great over!"; with no
+  provider the composer showed the 503 moderation notice, kept the draft and showed Retry; no
+  message was stored or displayed. Live provider moderation remains BLOCKED (no credentials).
+
+## Phase 3 — Ask the Match and AI
+- Rules first; LLM (when configured) returns only validated allowlisted intent, innings and roster
+  id. Snapshot read in a fresh `REPEATABLE READ READ ONLY` transaction after classification.
+- Added: `player_sixes` / `player_fours`; tie, no-completion and unsupported distinctions;
+  innings scope suffix on scoring/rate/leader/last-over/player answers; pronoun follow-ups only
+  with an unambiguous previous player else ask for the name; `X-Ask-Player` helper header while
+  keeping exact `{"answer": string}` body and the three contract headers; frontend sends
+  `last_player` and flags answers if the cycle/innings changed during the request.
+- Added G2 summary phrasing: facts computed at innings end and stored once per cycle+innings
+  (`phrased_by:"facts"`); model rephrase validated against facts only, stored once and published
+  as `innings_summary` with `phrased_by:"ai"`; retries then labelled `fallback`. UI shows
+  "AI-phrased" vs "Key facts" truthfully. `/api/matches/{id}/summary` stays compatible.
+- Tests: `backend/tests/test_repair_features.py` covers follow-ups, scope, tie, admin status/probe,
+  OpenAI-compatible endpoint derivation, chat WS `user_id`.
+
+## Phase 4 — Home landing page
+- Removed the generic marketing headline/paragraph/QuickLinks tiles.
+- New `Home.tsx`: compact nav (unchanged 4-item bottom nav on mobile, single desktop bar), one
+  dominant live hero with original local SVG stadium artwork (`frontend/public/art/stadium-night.svg`),
+  dark scrims, restrained connection status, "Simulated T20", fictional teams, batting team,
+  46px tabular score, overs, innings line (run rate in 1st innings; runs needed/balls/required
+  rate in a chase) and one "Open live match" CTA. No polling: `homeLive.ts` starts from one
+  coherent snapshot + recent balls, then uses a single `/ws?matchId=demo&since=<seq>` socket,
+  reconnects on gaps and online events, uses stale cache with an honest label offline.
+- Recent highlights rail: horizontal snap scroll, 222px cards at 390px, 264px at desktop (4 in
+  view + slice of 5th), desktop keyboard-accessible arrow buttons, "View all" only when more
+  history exists, no auto-scroll, dedupe by cycle, refresh on cycle completion and reconnect.
+  Real completed cycles only; "Moments so far" fallback from live boundaries/wickets; hidden if
+  nothing exists. No fake past matches.
+- Verified metrics in browser: 390px → header 56.7px, hero 325px, score 46px, h2 top 414px,
+  first card top 468px (visible before scroll), card 222px, no horizontal overflow; 1440px →
+  main 1200px, hero 400px, 4 cards in view + 5th peeking, 2 arrow buttons, no overflow.
+
+## Phase 5 — Historical recaps
+- New public `GET /api/matches/{id}/highlights?limit=8&before=` (completed cycles only, newest
+  first, bounded indexed query) and `GET /api/matches/{id}/highlights/{cycle}` (frozen recap with
+  result, innings totals, top batter, best bowling, 3 verified moments expanding to over/delivery
+  detail, over chart + text equivalent, stored summaries). Forward-only migration
+  `0002_highlights_push.py` adds indexes.
+- New frontend route `/match/:matchId/highlights/:cycle` (`HighlightRecap.tsx`) with unavailable
+  state, "Back to live", read-only data (no WS mixing). Verified direct-link reload at 390 and
+  1440, 3 expandable moments, chart and text equivalent present.
+- Backend tests cover ordering, cursor pagination, frozen totals, unfinished/missing 404 codes,
+  and summary availability.
+
+## Phase 6 — Match centre, PWA, voice, Web Push
+- Five tabs now fit at 390px (71px each, 355px tablist, no scroll/overflow); sticky score strip;
+  white-on-detail palette preserved; no nested cards/glows/fake sparkle.
+- Ask sheet: voice transcript only fills the input for review; permission refusal, no-speech,
+  missing mic and network errors handled; recognition stops on close/disable; follow-up chips
+  switch to player-pronoun questions when a previous player is known.
+- Scorecard: caches the last public scorecard in Cache Storage, shows offline saved-at timestamp
+  and retry on error. Service worker rewritten: versioned cache, build-injected precache of hashed
+  JS/CSS/fonts + shell + artwork (15 entries), offline scorecard fallback with
+  `X-KB-Cached-At`, private/chat/prediction/admin paths never cached, push + notificationclick
+  handlers. Verified in browser: SW active (`/sw.js`), precache contains the hashed CSS/JS/fonts.
+- Web Push: migration tables with RLS; `backend/app/push.py` claims deliveries per
+  (subscription, match, seq), sends via `pywebpush`, removes 404/410 subscriptions; routes
+  `GET /api/push/config`, `POST /api/push/subscribe`, `POST /api/push/unsubscribe`; Profile card
+  opt-in/out (no prompt on load); `scripts/gen_vapid_keys.py`; simulator triggers pushes in a
+  background task after commit/publish.
+- G1 Redis: not enabled; single-instance mode kept. BLOCKED (no Redis infrastructure).
+
+## Phase 7 — Load test and deployment
+- Rewrote `scripts/load_test.py`: all-clients-ready barrier, shared start/end sequence window with
+  50 clients connected throughout, per-client ordered sequence sets, duplicates/order checks,
+  first/last checks, bounded drain, persisted DB set comparison, fail conditions, latency
+  p50/p95/max, documented timestamp source and clock-skew estimate. Separate reconnect scenario
+  drops 10 clients for multiple balls and requires complete ordered replay before live, excluding
+  replay from live latency.
+- Ran against a local writer on port 8011 with `BALL_INTERVAL=0.25`:
+  - Live fan-out: PASS — 50 clients, 25 balls (seq 7353–7377), 1250/1250 deliveries, sets match
+    persisted sequences, p50 11.8 ms, p95 20.9 ms, max 254.3 ms, 0 over 1 s.
+  - Reconnect: PASS — 10 clients missed 4 balls, 40 replay messages, 40 live messages after
+    replay, live p50 1.9 ms, p95/max 11.5 ms, replay not counted as live.
+- `Dockerfile` now sets `HOST=0.0.0.0` and keeps supplied `PORT`, one worker, `run.py` entry.
+  Docker build itself UNTESTED (no Docker CLI). Public hosting BLOCKED (no managed DB/host creds).
+
+## Phase 8 — Verification
+- Backend: `python -m pytest -q` → **84 passed** (includes new `test_repair_features.py`, RLS test
+  updated to 14 RLS-protected tables).
+- Frontend: `npm test` → **19 passed**; `npm run build` → OK, SW precache 15 entries.
+- Browser checks at 390px/1440px: Home, Recap, Live, Chat, Ask (screenshots in
+  `docs/screenshots/after/`), no console errors, no horizontal overflow. Not every viewport
+  (320/360/430/768/1024) was individually screenshotted; no-overflow was checked at 390/1440.
+- Docs written: `README.md`, `TEST_REPORT.md`, `docs/ASSETS.md`, this file.
+
+## Unresolved blockers
+1. No AI provider credentials (`GEMINI_API_KEY`+`GEMINI_MODEL`, `GROQ_*`, or `LLM_BASE_URL`+`LLM_MODEL`)
+   → live Fan Chat moderation returns 503 fail-closed; live AI commentary/summary phrasing and LLM
+   intent routing cannot be verified. Code path tested with mocked providers.
+2. No Docker CLI → container build not run locally.
+3. No hosted PostgreSQL/hosting credentials → public deployment and remote load test not run.
+4. No Redis → G1 two-instance mode not implemented/proven.
+5. No VAPID keys/browser push service in the test browser → actual background Web Push receipt
+   not proven end-to-end; storage, dedupe, expiry, unsubscribe and SW handlers are tested/mocked.
+6. Full offline hard reload and real speech recognition were not exercised; SW precache and mic
+   visibility were verified.
