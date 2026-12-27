@@ -20,7 +20,7 @@ import {
 import { useMatch } from '../realtime';
 import { MatchProvider } from '../realtime';
 import type { Ball, Bucket, ChatMessage, Prediction, Scorecard } from '../types';
-import { BUCKETS, formatTime } from '../utils';
+import { BUCKETS, formatTime, initials, predictionStateInfo } from '../utils';
 import { PredictionHistoryList } from './Profile';
 
 type TabKey = 'live' | 'scorecard' | 'commentary' | 'predict' | 'chat';
@@ -480,6 +480,12 @@ function CommentaryPanel() {
 }
 
 /* --------------------------------------------------------------- predict */
+function bucketSubtitle(bucket: Bucket): string {
+  if (bucket === '0-5') return 'Low';
+  if (bucket === '6-10') return 'Par';
+  return 'Big over';
+}
+
 function PredictPanel() {
   const { matchId, state, refreshSnapshot } = useMatch();
   const { user, token } = useAuth();
@@ -487,26 +493,37 @@ function PredictPanel() {
   const target = snapshot.predictionTarget;
   const [mine, setMine] = useState<Prediction[]>([]);
   const [loading, setLoading] = useState(false);
-  const [submitting, setSubmitting] = useState<Bucket | null>(null);
+  const [selected, setSelected] = useState<Bucket | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const remaining = useRetryCountdown(retryUntil, () => {
     setRetryUntil(null);
     setError(null);
   });
 
+  // Reset pending selection when target over advances.
+  useEffect(() => {
+    setSelected(null);
+    setMessage(null);
+    setError(null);
+  }, [target?.innings, target?.over, snapshot.cycle]);
+
   const loadMine = useCallback(async () => {
     if (!token) {
       setMine([]);
+      setLoadError(null);
       return;
     }
     setLoading(true);
     try {
       const res = await apiClient.predictionsMe(matchId);
       setMine(res.predictions);
-    } catch {
-      // keep previous list; profile shows auth errors
+      setLoadError(null);
+    } catch (err) {
+      setLoadError((err as any)?.message || 'Could not load your predictions.');
     } finally {
       setLoading(false);
     }
@@ -518,15 +535,20 @@ function PredictPanel() {
 
   const current = mine.filter((p) => p.cycle === snapshot.cycle && p.innings === snapshot.innings);
   const submitted = target ? current.find((p) => p.over === target.over) : undefined;
+  const activeOverPrediction = current.find(
+    (p) => p.over === snapshot.current_over && (p.status === 'pending' || p.over_state === 'started'),
+  );
+  const latestScored = current.find((p) => p.status === 'scored' || p.status === 'void');
 
-  async function submit(bucket: Bucket) {
-    if (!target || submitting) return;
+  async function submit() {
+    if (!target || !selected || submitting || remaining > 0) return;
     setError(null);
     setMessage(null);
-    setSubmitting(bucket);
+    setSubmitting(true);
     try {
-      await apiClient.predict(matchId, target.innings, target.over, bucket);
-      setMessage(`Locked in: over ${target.over} → ${bucket}`);
+      await apiClient.predict(matchId, target.innings, target.over, selected);
+      setMessage(`Prediction saved: Over ${target.over} → ${selected.replace('-', '–')} runs.`);
+      setSelected(null);
       await loadMine();
       void refreshSnapshot();
     } catch (err) {
@@ -545,93 +567,176 @@ function PredictPanel() {
         setError('Could not submit your prediction. Try again.');
       }
     } finally {
-      setSubmitting(null);
+      setSubmitting(false);
     }
   }
 
   return (
-    <div className="card p-4">
-      <div className="flex items-start justify-between gap-2">
+    <section className="card p-4" aria-label="Predict the next over">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold">Predict the next over</h2>
-          <p className="mt-0.5 text-xs text-muted">Free points only. Exact +10 · adjacent +3 · else 0.</p>
+          <h2 className="text-sm font-bold text-fg">Predict the next over</h2>
+          <p className="mt-0.5 text-xs text-muted">Free points · Exact +10 · Adjacent +3 · Else 0</p>
         </div>
-        <span className="rounded-lg bg-accent/15 p-2 text-accent" aria-hidden="true">
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2">
-            <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" strokeLinecap="round" />
-          </svg>
-        </span>
+        {target ? (
+          <span className="badge shrink-0 border-accent/30 bg-accent/12 text-accent">Open</span>
+        ) : (
+          <span className="badge shrink-0 border-line bg-elevated text-muted">Locked</span>
+        )}
       </div>
+
+      {loadError && user && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-wicket/30 bg-wicketbg/50 px-3 py-2 text-xs text-[#FFB4B6]" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="!min-h-[32px] font-semibold text-fg underline" onClick={() => void loadMine()}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {activeOverPrediction && (
+        <div className="mt-3 rounded-xl border border-warn/35 bg-warnbg px-3.5 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-warn">Over {activeOverPrediction.over} · Locked</span>
+            <span className="font-bold text-fg tnum">{activeOverPrediction.bucket.replace('-', '–')} runs</span>
+          </div>
+          <p className="mt-0.5 text-muted">Waiting for the over to finish for scoring.</p>
+        </div>
+      )}
+
+      {!activeOverPrediction && latestScored && (
+        (() => {
+          const info = predictionStateInfo(latestScored);
+          return (
+            <div className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${info.className}`}>
+              <div className="min-w-0">
+                <p className="font-semibold">{info.label}</p>
+                <p className="mt-0.5 opacity-85 tnum">
+                  Over {latestScored.over}: picked {latestScored.bucket.replace('-', '–')}
+                  {latestScored.status === 'scored' && latestScored.over_runs !== null
+                    ? ` · Actual ${latestScored.over_runs} run${latestScored.over_runs === 1 ? '' : 's'}`
+                    : ''}
+                </p>
+              </div>
+              {latestScored.status === 'scored' && latestScored.points !== null && (
+                <span className="shrink-0 text-sm font-extrabold tnum">+{latestScored.points}</span>
+              )}
+            </div>
+          );
+        })()
+      )}
 
       {target ? (
         <div className="mt-3 rounded-xl border border-line bg-card2 p-3.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] uppercase tracking-wide text-muted">Next over</p>
-              <p className="text-2xl font-extrabold tnum">Over {target.over}</p>
+              <p className="section-label">Target over</p>
+              <p className="mt-0.5 text-2xl font-extrabold tracking-tight text-fg tnum">Over {target.over}</p>
             </div>
-            <span className="text-xs text-muted">Innings {target.innings}</span>
+            <div className="text-right">
+              <span className="inline-flex rounded-md border border-line bg-card px-2 py-0.5 text-[11px] font-semibold text-muted tnum">
+                Innings {target.innings}
+              </span>
+              <p className="mt-1 text-[10px] text-muted">Currently over {snapshot.current_over}</p>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-muted">How many runs will be scored in this over? Extras count.</p>
+
+          <p className="mt-2 text-xs text-muted">How many runs (including extras) will be scored in over {target.over}?</p>
 
           {!user ? (
             <div className="mt-3">
               <LoginGate message="Log in to predict the next over." />
             </div>
+          ) : user.role === 'admin' ? (
+            <p className="mt-3 rounded-xl border border-line bg-card px-3 py-2.5 text-xs text-muted">
+              Predictions are for fan accounts only. You are signed in as an admin.
+            </p>
           ) : submitted ? (
-            <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 p-3">
-              <p className="text-sm font-semibold text-accent">Prediction submitted</p>
-              <p className="mt-1 text-sm tnum">
-                Over {submitted.over} · <span className="font-bold">{submitted.bucket}</span> runs
-              </p>
-              <p className="mt-1 text-[11px] text-muted">
-                Locks on the first delivery of over {submitted.over}.
+            <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-accent">Submitted</span>
+                <span className="badge border-accent/35 bg-card2 text-accent tnum">
+                  {submitted.bucket.replace('-', '–')} runs
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Locks automatically on the first delivery of over {submitted.over}.
               </p>
             </div>
           ) : (
-            <>
-              <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label="Runs bucket">
-                {BUCKETS.map((bucket) => (
-                  <button
-                    key={bucket}
-                    type="button"
-                    className="btn-ghost !px-2 text-base font-bold tnum hover:border-accent"
-                    disabled={submitting !== null || remaining > 0}
-                    onClick={() => void submit(bucket)}
-                  >
-                    {submitting === bucket ? '…' : bucket}
-                  </button>
-                ))}
+            <div className="mt-3 space-y-2.5">
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Select runs bucket">
+                {BUCKETS.map((bucket) => {
+                  const isActive = selected === bucket;
+                  return (
+                    <button
+                      key={bucket}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      className={`bucket-card ${isActive ? 'bucket-card-active' : ''}`}
+                      disabled={submitting || remaining > 0}
+                      onClick={() => {
+                        setSelected(bucket);
+                        setError(null);
+                      }}
+                    >
+                      <span className="text-base font-extrabold leading-tight">{bucket.replace('-', '–')}</span>
+                      <span className={`mt-0.5 text-[10px] font-medium ${isActive ? 'text-accent' : 'text-muted'}`}>
+                        {bucketSubtitle(bucket)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              <p className="mt-2 text-[11px] text-muted">
-                {submitting ? 'Submitting…' : 'Runs in the next over: 0–5, 6–10, or 11+.'}
+
+              <button
+                type="button"
+                className="btn-primary w-full"
+                disabled={!selected || submitting || remaining > 0}
+                onClick={() => void submit()}
+              >
+                {submitting
+                  ? 'Submitting…'
+                  : selected
+                    ? `Submit Prediction (${selected.replace('-', '–')})`
+                    : 'Select a range to predict'}
+              </button>
+
+              <p className="text-center text-[11px] text-muted">
+                Locks once over {target.over} begins · Free points only
               </p>
-              {remaining > 0 && <p className="mt-1 text-xs text-[#F2C14E]">Try again in {remaining}s.</p>}
+
+              {remaining > 0 && (
+                <p className="text-center text-xs text-warn" role="status">
+                  Rate limited. Try again in {remaining}s.
+                </p>
+              )}
               {error && (
-                <p className="mt-2 text-xs text-[#FFB4B6]" role="alert">
+                <p className="rounded-lg border border-wicket/30 bg-wicketbg/50 px-3 py-2 text-xs text-[#FFB4B6]" role="alert">
                   {error}
                 </p>
               )}
               {message && (
-                <p className="mt-2 text-xs text-accent" role="status">
+                <p className="rounded-lg border border-accent/35 bg-accent/10 px-3 py-2 text-xs text-accent" role="status">
                   {message}
                 </p>
               )}
-            </>
+            </div>
           )}
         </div>
       ) : (
-        <p className="mt-3 rounded-xl border border-line bg-card2 p-3 text-sm text-muted">
+        <div className="mt-3 rounded-xl border border-line bg-card2 p-3.5 text-sm text-muted">
           {snapshot.innings === 2 && snapshot.score.overs === '20.0'
-            ? 'Innings complete. The next over opens when the new innings starts.'
-            : 'No over is open for predictions right now.'}
-        </p>
+            ? 'Innings complete. Predictions open when the next innings starts.'
+            : 'No over is currently open for predictions.'}
+        </div>
       )}
 
       {user && current.some((p) => p.over !== target?.over) && (
         <div className="mt-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Your predictions this innings</h3>
-          <div className="mt-1">
+          <h3 className="section-label">Your picks this innings</h3>
+          <div className="mt-1.5">
             {loading && current.length === 0 ? (
               <Skeleton className="h-16 w-full" />
             ) : (
@@ -640,15 +745,7 @@ function PredictPanel() {
           </div>
         </div>
       )}
-      {!user && (
-        <p className="mt-3 text-[11px] text-muted">
-          <Link to="/login?next=%2Fmatch%2Fdemo%3Ftab%3Dpredict" className="font-semibold text-accent hover:underline">
-            Log in
-          </Link>{' '}
-          to save your predictions and earn points.
-        </p>
-      )}
-    </div>
+    </section>
   );
 }
 

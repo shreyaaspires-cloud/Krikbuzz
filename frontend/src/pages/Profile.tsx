@@ -4,20 +4,12 @@ import { ApiError, apiClient } from '../api';
 import { useAuth } from '../auth';
 import { Avatar, ErrorState, PageShell, Skeleton } from '../components';
 import type { Prediction, ProfileResponse } from '../types';
-import { formatTime } from '../utils';
-
-function resultLabel(p: Prediction): string {
-  if (p.status === 'void') return 'Void';
-  if (p.status === 'pending') return 'Pending';
-  if (p.points === 10) return 'Exact +10';
-  if (p.points === 3) return 'Adjacent +3';
-  return 'Missed 0';
-}
+import { formatTime, predictionStateInfo } from '../utils';
 
 export function PredictionHistoryList({ history, limit = 20 }: { history: Prediction[]; limit?: number }) {
   if (history.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-line p-5 text-center text-sm text-muted">
+      <div className="rounded-xl border border-dashed border-line bg-card2/50 p-5 text-center text-sm text-muted">
         No predictions yet.{' '}
         <Link to="/match/demo?tab=predict" className="font-semibold text-accent hover:underline">
           Predict the next over
@@ -27,33 +19,26 @@ export function PredictionHistoryList({ history, limit = 20 }: { history: Predic
   }
   return (
     <ul className="divide-y divide-line/60">
-      {history.slice(0, limit).map((p) => (
-        <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium tnum">
-              Cycle {p.cycle} · Inn {p.innings} · Over {p.over}
-            </p>
-            <p className="mt-0.5 text-xs text-muted tnum">
-              Predicted {p.bucket}
-              {p.status === 'scored' && p.over_runs !== null ? ` · ${p.over_runs} runs in over` : ''}
-              {p.created_at ? ` · ${formatTime(p.created_at)}` : ''}
-            </p>
-          </div>
-          <span
-            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-              p.status === 'scored' && (p.points ?? 0) > 0
-                ? 'bg-accent/15 text-accent'
-                : p.status === 'void'
-                  ? 'bg-[#1B2B26] text-muted'
-                  : p.status === 'pending'
-                    ? 'bg-[#3A3220] text-[#F2C14E]'
-                    : 'bg-[#1B2B26] text-muted'
-            }`}
-          >
-            {resultLabel(p)}
-          </span>
-        </li>
-      ))}
+      {history.slice(0, limit).map((p) => {
+        const info = predictionStateInfo(p);
+        return (
+          <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-fg tnum">
+                Cycle {p.cycle} · Inn {p.innings} · Over {p.over}
+              </p>
+              <p className="mt-0.5 text-xs text-muted tnum">
+                Picked {p.bucket.replace('-', '–')}
+                {p.status === 'scored' && p.over_runs !== null ? ` · ${p.over_runs} run${p.over_runs === 1 ? '' : 's'} scored` : ''}
+                {p.created_at ? ` · ${formatTime(p.created_at)}` : ''}
+              </p>
+            </div>
+            <span className={`badge shrink-0 ${info.className}`} title={info.label}>
+              {info.short}
+            </span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

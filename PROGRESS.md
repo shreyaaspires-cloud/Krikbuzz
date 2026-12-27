@@ -36,7 +36,11 @@
 - Upgraded `CommentaryPanel`: honest delivery/AI line count header, `All` vs `4s · 6s · W` filter toggle, and distinctive key-moment styling via `BallFeedItem`.
 - Upgraded match tabs with keyboard navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`, roving `tabIndex`), horizontal scrolling (`.no-scrollbar`), sticky `ScoreStrip` across all tabs on mobile and desktop, and offline/reconnecting banner with Retry button.
 - **Verification**: `npm run build` succeeded cleanly (`index-BoRMHeLt.css` 36.27 kB, `index-DKeRuUrI.js` 247.69 kB).
-## Phase 5 — Predictions & Leaderboard (Pending)
+## Phase 5 — Predictions & Leaderboard (Completed)
+- Upgraded `PredictPanel` in `frontend/src/pages/Match.tsx`: Open/Locked status badge, selectable radio-group buckets (`0–5`, `6–10`, `11+`) with compact selection animation and dedicated `Submit Prediction` button (prevents accidental mis-taps), resets selection on over rollover, displays active locked over pick and latest scored/voided result banner with points earned, inline retry bar on load failure, admin notice, HTTP 429 countdown, and HTTP 409 lock refresh.
+- Upgraded `PredictionHistoryList` in `frontend/src/pages/Profile.tsx` to use `predictionStateInfo()` for crisp distinct states: `Submitted`, `Locked`, `Correct +10`, `Partial +3`, `Incorrect 0`, `Voided`.
+- Upgraded `frontend/src/pages/Leaderboard.tsx`: single cumulative list (no unsupported Overall tab), `"Your position"` summary card when signed in and ranked, restrained top-3 ranked cards (no excessive trophy graphics), loading skeletons, error retry, and honest tie-breaking/scope note.
+- **Verification**: `npm run build` succeeded cleanly (`index-Y3YzBERx.css` 38.21 kB, `index-CvA7P8_J.js` 253.32 kB).
 ## Phase 6 — Chat & Ask Assistant (Pending)
 ## Phase 7 — Profile & Remaining States (Pending)
 ## Phase 8 — Final Verification (Pending)
