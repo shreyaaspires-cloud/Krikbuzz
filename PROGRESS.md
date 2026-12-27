@@ -30,7 +30,12 @@
 - Redesigned `frontend/src/pages/Home.tsx`: removed duplicate live badge and blur blob; clean hero heading `"Live cricket, right now."`, prominent single live match card with Watch Live CTA, 3 responsive feature cards (`Predict the next over`, `Fan Chat`, `Leaderboard`), and concise free-points footer.
 - Aligned `frontend/src/pages/AuthPages.tsx` spacing and container tokens.
 - **Verification**: `npm run build` succeeded cleanly (`index-BDla7xVt.css` 34.80 kB, `index-DKy5Q-XO.js` 241.73 kB).
-## Phase 4 — Live Match Centre (Pending)
+## Phase 4 — Live Match Centre (Completed)
+- Upgraded `LivePanel`: compact crease table for striker/non-striker (R, B, 4s, 6s, SR, strike indicator) + bowling figures strip (O-R-W, Econ) + Free Hit banner; `This over` card with live over-runs total and `chip-in` pop animation on newest delivery; restrained purple `btn-ai` Ask the Match entry point; recent deliveries card with key-moment highlights.
+- Upgraded `ScorecardPanel`: horizontally scrollable responsive tables (`min-w-[350px]` batting, `min-w-[310px]` bowling) preventing overflow on 320px screens, striker indicator, Extras (`wd`, `nb`), Total, Yet to bat, smooth non-flashing live updates with subtle pulse indicator, and inline retry bar on refresh failure. No untracked stats (maidens omitted).
+- Upgraded `CommentaryPanel`: honest delivery/AI line count header, `All` vs `4s · 6s · W` filter toggle, and distinctive key-moment styling via `BallFeedItem`.
+- Upgraded match tabs with keyboard navigation (`ArrowLeft`, `ArrowRight`, `Home`, `End`, roving `tabIndex`), horizontal scrolling (`.no-scrollbar`), sticky `ScoreStrip` across all tabs on mobile and desktop, and offline/reconnecting banner with Retry button.
+- **Verification**: `npm run build` succeeded cleanly (`index-BoRMHeLt.css` 36.27 kB, `index-DKeRuUrI.js` 247.69 kB).
 ## Phase 5 — Predictions & Leaderboard (Pending)
 ## Phase 6 — Chat & Ask Assistant (Pending)
 ## Phase 7 — Profile & Remaining States (Pending)

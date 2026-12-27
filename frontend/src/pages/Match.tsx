@@ -72,92 +72,152 @@ function LivePanel({ onAsk }: { onAsk: () => void }) {
         .reverse(),
     [state.balls, snapshot.cycle, snapshot.innings],
   );
+  const thisOverRuns = useMemo(
+    () => snapshot.this_over.reduce((sum, b) => sum + (b.runs || 0), 0),
+    [snapshot.this_over],
+  );
+  const newestSeq = snapshot.this_over[snapshot.this_over.length - 1]?.seq;
   const summaries = state.summaries.filter((s) => s.cycle === snapshot.cycle || s.cycle === snapshot.cycle - 1);
+
   return (
     <div className="space-y-3">
       {snapshot.last_result && (
-        <div className="rounded-2xl border border-accent/30 bg-accent/10 px-4 py-3 text-sm" role="status">
-          <span className="font-semibold text-accent">Last result:</span> <span>{snapshot.last_result}</span>
+        <div className="rounded-2xl border border-accent/30 bg-accent/10 px-4 py-2.5 text-xs sm:text-sm" role="status">
+          <span className="font-semibold text-accent">Last result:</span>{' '}
+          <span className="text-fg">{snapshot.last_result}</span>
           {snapshot.last_result_cycle !== null && (
             <span className="text-muted"> (cycle {snapshot.last_result_cycle})</span>
           )}
         </div>
       )}
 
-      <div className="card p-4">
-        <div className="grid grid-cols-2 gap-2">
-          {[snapshot.striker, snapshot.non_striker].map((batter, idx) => (
-            <div key={batter.id} className="rounded-xl border border-line bg-card2 p-3">
-              <p className="flex items-center gap-1.5 text-xs text-muted">
-                <span>{idx === 0 ? 'Striker' : 'Non-striker'}</span>
-                {idx === 0 && <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />}
-              </p>
-              <p className="mt-1 truncate text-sm font-semibold">{batter.name}</p>
-              <p className="mt-0.5 text-lg font-bold tnum">
-                {batter.runs}
-                <span className="text-sm font-normal text-muted"> ({batter.balls})</span>
-              </p>
-              <p className="text-[11px] text-muted tnum">SR {batter.strike_rate.toFixed(1)}</p>
-            </div>
-          ))}
+      {/* Crease card: active batters & current bowler */}
+      <section className="card overflow-hidden" aria-label="Current batsmen and bowler">
+        <div className="overflow-x-auto no-scrollbar">
+          <table className="w-full min-w-[290px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">
+                <th className="px-3.5 py-2 font-semibold sm:px-4">Batter</th>
+                <th className="px-2 py-2 text-right font-semibold">R</th>
+                <th className="px-2 py-2 text-right font-semibold">B</th>
+                <th className="hidden px-2 py-2 text-right font-semibold sm:table-cell">4s</th>
+                <th className="hidden px-2 py-2 text-right font-semibold sm:table-cell">6s</th>
+                <th className="px-3.5 py-2 text-right font-semibold sm:px-4">SR</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line/60">
+              {[snapshot.striker, snapshot.non_striker].map((batter, idx) => (
+                <tr key={batter.id} className={idx === 0 ? 'bg-accent/[0.04]' : ''}>
+                  <td className="px-3.5 py-2.5 sm:px-4">
+                    <span className="flex items-center gap-1.5 font-semibold text-fg">
+                      <span className="truncate">{batter.name}</span>
+                      {idx === 0 && (
+                        <span
+                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                          title="On strike"
+                          aria-label="On strike"
+                        />
+                      )}
+                    </span>
+                  </td>
+                  <td className="px-2 py-2.5 text-right font-extrabold text-fg tnum">{batter.runs}</td>
+                  <td className="px-2 py-2.5 text-right text-muted tnum">{batter.balls}</td>
+                  <td className="hidden px-2 py-2.5 text-right text-muted tnum sm:table-cell">{batter.fours}</td>
+                  <td className="hidden px-2 py-2.5 text-right text-muted tnum sm:table-cell">{batter.sixes}</td>
+                  <td className="px-3.5 py-2.5 text-right text-xs text-muted tnum sm:px-4">
+                    {batter.strike_rate.toFixed(1)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
+
         {snapshot.bowler && (
-          <div className="mt-2 flex items-center justify-between rounded-xl border border-line bg-card2 px-3 py-2.5 text-sm">
+          <div className="flex items-center justify-between gap-3 border-t border-line bg-card2 px-3.5 py-2.5 text-sm sm:px-4">
             <div className="min-w-0">
-              <p className="text-[11px] text-muted">Bowling</p>
-              <p className="truncate font-semibold">{snapshot.bowler.name}</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Bowling</p>
+              <p className="truncate font-semibold text-fg">{snapshot.bowler.name}</p>
             </div>
-            <div className="text-right tnum">
-              <p className="font-bold">
-                {snapshot.bowler.overs}-{snapshot.bowler.runs}-{snapshot.bowler.wickets}
-              </p>
-              <p className="text-[11px] text-muted">Econ {snapshot.bowler.economy.toFixed(2)}</p>
+            <div className="flex shrink-0 items-center gap-3 text-right tnum sm:gap-4">
+              <div>
+                <p className="text-[10px] text-muted">O-R-W</p>
+                <p className="text-sm font-bold text-fg">
+                  {snapshot.bowler.overs}-{snapshot.bowler.runs}-{snapshot.bowler.wickets}
+                </p>
+              </div>
+              <div className="border-l border-line pl-3">
+                <p className="text-[10px] text-muted">Econ</p>
+                <p className="text-sm font-semibold text-muted">{snapshot.bowler.economy.toFixed(2)}</p>
+              </div>
             </div>
           </div>
         )}
-        {snapshot.free_hit && (
-          <p className="mt-2 rounded-lg bg-[#3A3220] px-3 py-1.5 text-xs font-semibold text-[#F2C14E]">
-            Free hit: wickets are suppressed on this delivery.
-          </p>
-        )}
-      </div>
 
-      <div className="card p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold">This over</h2>
-          <span className="text-xs text-muted">Over {snapshot.current_over}</span>
+        {snapshot.free_hit && (
+          <div className="border-t border-warn/30 bg-warnbg px-3.5 py-2 text-xs font-semibold text-warn sm:px-4" role="status">
+            Free hit active — wickets are suppressed on this delivery.
+          </div>
+        )}
+      </section>
+
+      {/* Current over strip */}
+      <section className="card px-3.5 py-3 sm:px-4" aria-label="Current over">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-[0.07em] text-fg">This over</h2>
+            <span className="rounded-md border border-line bg-card2 px-1.5 py-0.5 text-[10px] font-semibold text-muted tnum">
+              Ov {snapshot.current_over}
+            </span>
+          </div>
+          {snapshot.this_over.length > 0 && (
+            <span className="text-xs text-muted tnum">
+              <span className="font-semibold text-fg">{thisOverRuns}</span> run{thisOverRuns === 1 ? '' : 's'}
+            </span>
+          )}
         </div>
         {snapshot.this_over.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">
-            {snapshot.current_over > 20 ? 'Innings complete.' : 'No balls bowled in this over yet.'}
+          <p className="mt-2.5 text-xs text-muted">
+            {snapshot.current_over > 20 ? 'Innings complete.' : 'Waiting for the first delivery of this over.'}
           </p>
         ) : (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             {snapshot.this_over.map((ball) => (
-              <BallChip key={ball.seq} ball={ball} />
+              <BallChip key={ball.seq} ball={ball} animate={ball.seq === newestSeq} />
             ))}
           </div>
         )}
-      </div>
+      </section>
 
-      <button type="button" className="btn-ghost w-full justify-between" onClick={onAsk}>
-        <span className="flex items-center gap-2">
-          <svg viewBox="0 0 24 24" className="h-4 w-4 text-ai" fill="currentColor" aria-hidden="true">
-            <path d="M12 2l1.8 5.7L19.5 9l-5.7 1.8L12 16.5l-1.8-5.7L4.5 9l5.7-1.3L12 2zm6.5 12l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6z" />
-          </svg>
-          Ask the Match
+      {/* Ask the Match entry point */}
+      <button type="button" className="btn-ai w-full justify-between px-4" onClick={onAsk}>
+        <span className="flex items-center gap-2.5">
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-ai/25 text-aitext" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor">
+              <path d="M12 2l1.8 5.7L19.5 9l-5.7 1.8L12 16.5l-1.8-5.7L4.5 9l5.7-1.3L12 2zm6.5 12l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6z" />
+            </svg>
+          </span>
+          <span className="font-semibold text-fg">Ask the Match</span>
         </span>
-        <span className="text-xs text-muted">Score · stats · rate</span>
+        <span className="text-xs text-aitext">Score · stats · rates</span>
       </button>
 
       {summaries.map((s) => (
         <SummaryCard key={`${s.cycle}-${s.innings}`} summary={s} />
       ))}
 
-      <div className="card px-4 py-2">
-        <h2 className="py-2 text-sm font-bold">Ball by ball</h2>
+      {/* Recent deliveries */}
+      <section className="card overflow-hidden" aria-label="Ball by ball feed">
+        <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5 sm:px-4">
+          <h2 className="text-sm font-bold text-fg">Recent deliveries</h2>
+          <span className="text-[11px] text-muted tnum">
+            {inningsBalls.length} ball{inningsBalls.length === 1 ? '' : 's'}
+          </span>
+        </div>
         {inningsBalls.length === 0 ? (
-          <EmptyState title="Waiting for the first ball." hint="The live feed starts as soon as a ball is bowled." />
+          <div className="p-4">
+            <EmptyState title="Waiting for the first ball." hint="The live feed updates automatically on every delivery." />
+          </div>
         ) : (
           <ul>
             {inningsBalls.map((ball) => (
@@ -165,7 +225,7 @@ function LivePanel({ onAsk }: { onAsk: () => void }) {
             ))}
           </ul>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -176,12 +236,12 @@ function ScorecardPanel() {
   const snapshot = state.snapshot!;
   const [card, setCard] = useState<Scorecard | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setRefreshing(true);
     apiClient
       .scorecard(matchId)
       .then((res) => {
@@ -193,112 +253,156 @@ function ScorecardPanel() {
         if (!cancelled) setError(err?.message || 'Could not load the scorecard.');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [matchId, snapshot.cycle, snapshot.innings, snapshot.score.overs, tick]);
+  }, [matchId, snapshot.cycle, snapshot.innings, snapshot.score.balls, snapshot.score.runs, tick]);
 
   if (error && !card) return <ErrorState message={error} onRetry={() => setTick((t) => t + 1)} />;
   if (!card) {
     return (
       <div className="space-y-3" role="status" aria-label="Loading scorecard">
         <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-48 w-full" />
-        <Skeleton className="h-32 w-full" />
+        <Skeleton className="h-52 w-full" />
+        <Skeleton className="h-36 w-full" />
       </div>
     );
   }
+
   return (
     <div className="space-y-3">
-      <div className="card p-4">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-sm font-bold">
-            {card.batting_team_name} · Innings {card.innings}
-          </h2>
-          <span className="text-lg font-extrabold tnum">
-            {card.total.runs}/{card.total.wickets}
-          </span>
+      {error && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-wicket/30 bg-wicketbg/50 px-3.5 py-2 text-xs text-[#FFB4B6]" role="alert">
+          <span>{error}</span>
+          <button type="button" className="!min-h-[36px] shrink-0 font-semibold text-fg underline" onClick={() => setTick((t) => t + 1)}>
+            Retry
+          </button>
         </div>
-        <p className="text-xs text-muted tnum">
-          {card.total.overs} overs · CRR {card.total.run_rate.toFixed(2)}
-          {card.total.target !== null ? ` · Target ${card.total.target}` : ''}
-          {card.total.required_rate !== null ? ` · Required ${card.total.required_rate.toFixed(2)}` : ''}
-        </p>
-      </div>
+      )}
 
-      <div className="card p-4">
-        <h3 className="text-sm font-bold">Batting</h3>
-        <div className="mt-2">
-          <div className="grid grid-cols-[1fr_repeat(4,2rem)_3.2rem] items-center gap-1 border-b border-line pb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted sm:grid-cols-[1fr_repeat(4,2.5rem)_3.6rem]">
-            <span>Batter</span>
-            <span className="text-right">R</span>
-            <span className="text-right">B</span>
-            <span className="text-right">4s</span>
-            <span className="text-right">6s</span>
-            <span className="text-right">SR</span>
+      <section className="card p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-bold text-fg">
+              {card.batting_team_name} · Innings {card.innings}
+            </h2>
+            <p className="mt-0.5 text-xs text-muted tnum">
+              {card.total.overs} ov · CRR {card.total.run_rate.toFixed(2)}
+              {card.total.target !== null ? ` · Target ${card.total.target}` : ''}
+              {card.total.required_rate !== null ? ` · RRR ${card.total.required_rate.toFixed(2)}` : ''}
+            </p>
           </div>
-          {card.batting.map((b) => (
-            <div key={b.id} className="border-b border-line/50 py-2 last:border-b-0">
-              <div className="grid grid-cols-[1fr_repeat(4,2rem)_3.2rem] items-baseline gap-1 text-sm sm:grid-cols-[1fr_repeat(4,2.5rem)_3.6rem]">
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{b.name}</span>
-                  <span className="block text-[11px] text-muted">{b.how_out}</span>
-                </span>
-                <span className="text-right font-semibold tnum">{b.runs}</span>
-                <span className="text-right tnum">{b.balls}</span>
-                <span className="text-right tnum">{b.fours}</span>
-                <span className="text-right tnum">{b.sixes}</span>
-                <span className="text-right text-xs tnum">{b.strike_rate.toFixed(1)}</span>
-              </div>
-            </div>
-          ))}
-          <div className="mt-2 flex items-center justify-between border-t border-line pt-2 text-sm">
-            <span className="text-muted">Extras</span>
-            <span className="font-semibold tnum">
-              {card.extras.total} <span className="text-xs font-normal text-muted">(wd {card.extras.wides}, nb {card.extras.no_balls})</span>
+          <div className="flex items-center gap-2">
+            {refreshing && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" title="Updating" aria-hidden="true" />}
+            <span className="score-display text-2xl">
+              {card.total.runs}/{card.total.wickets}
             </span>
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-sm font-bold">
+        </div>
+      </section>
+
+      <section className="card overflow-hidden" aria-label="Batting scorecard">
+        <div className="border-b border-line px-4 py-2.5">
+          <h3 className="text-sm font-bold text-fg">Batting</h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[350px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">
+                <th className="px-4 py-2 font-semibold">Batter</th>
+                <th className="px-2 py-2 text-right font-semibold">R</th>
+                <th className="px-2 py-2 text-right font-semibold">B</th>
+                <th className="px-2 py-2 text-right font-semibold">4s</th>
+                <th className="px-2 py-2 text-right font-semibold">6s</th>
+                <th className="px-4 py-2 text-right font-semibold">SR</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line/60">
+              {card.batting.map((b) => {
+                const onStrike = b.id === snapshot.striker.id && !b.out;
+                return (
+                  <tr key={b.id} className={onStrike ? 'bg-accent/[0.04]' : ''}>
+                    <td className="px-4 py-2.5">
+                      <span className="block font-medium text-fg">
+                        {b.name}
+                        {!b.out && onStrike && <span className="ml-1 text-accent" aria-label="On strike">*</span>}
+                      </span>
+                      <span className={`block text-[11px] ${b.out ? 'text-muted' : 'text-accent/85'}`}>
+                        {b.how_out}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-bold text-fg tnum">{b.runs}</td>
+                    <td className="px-2 py-2.5 text-right text-muted tnum">{b.balls}</td>
+                    <td className="px-2 py-2.5 text-right text-muted tnum">{b.fours}</td>
+                    <td className="px-2 py-2.5 text-right text-muted tnum">{b.sixes}</td>
+                    <td className="px-4 py-2.5 text-right text-xs text-muted tnum">{b.strike_rate.toFixed(1)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="space-y-1.5 border-t border-line bg-card2 px-4 py-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted">Extras</span>
+            <span className="font-semibold text-fg tnum">
+              {card.extras.total}{' '}
+              <span className="text-xs font-normal text-muted">
+                (wd {card.extras.wides}, nb {card.extras.no_balls})
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 font-bold text-fg">
             <span>Total</span>
             <span className="tnum">
-              {card.total.runs}/{card.total.wickets} <span className="text-xs font-normal text-muted">({card.total.overs} ov)</span>
+              {card.total.runs}/{card.total.wickets}{' '}
+              <span className="text-xs font-normal text-muted">({card.total.overs} ov)</span>
             </span>
           </div>
+          {card.yet_to_bat.length > 0 && (
+            <p className="border-t border-line/60 pt-2 text-xs leading-relaxed text-muted">
+              <span className="font-semibold text-fg/85">Yet to bat:</span>{' '}
+              {card.yet_to_bat.map((p) => p.name).join(', ')}
+            </p>
+          )}
         </div>
-        {card.yet_to_bat.length > 0 && (
-          <p className="mt-3 text-xs text-muted">
-            <span className="font-semibold text-fg/80">Yet to bat:</span> {card.yet_to_bat.map((p) => p.name).join(', ')}
-          </p>
-        )}
-      </div>
+      </section>
 
-      <div className="card p-4">
-        <h3 className="text-sm font-bold">Bowling</h3>
+      <section className="card overflow-hidden" aria-label="Bowling scorecard">
+        <div className="border-b border-line px-4 py-2.5">
+          <h3 className="text-sm font-bold text-fg">Bowling</h3>
+        </div>
         {card.bowling.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">No balls bowled yet.</p>
+          <p className="p-4 text-sm text-muted">No balls bowled yet.</p>
         ) : (
-          <div className="mt-2">
-            <div className="grid grid-cols-[1fr_3rem_2.5rem_2rem_3rem] items-center gap-1 border-b border-line pb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
-              <span>Bowler</span>
-              <span className="text-right">O</span>
-              <span className="text-right">R</span>
-              <span className="text-right">W</span>
-              <span className="text-right">Econ</span>
-            </div>
-            {card.bowling.map((b) => (
-              <div key={b.id} className="grid grid-cols-[1fr_3rem_2.5rem_2rem_3rem] items-center gap-1 border-b border-line/50 py-2 text-sm last:border-b-0">
-                <span className="truncate font-medium">{b.name}</span>
-                <span className="text-right tnum">{b.overs}</span>
-                <span className="text-right tnum">{b.runs}</span>
-                <span className="text-right font-semibold tnum">{b.wickets}</span>
-                <span className="text-right text-xs tnum">{b.economy.toFixed(2)}</span>
-              </div>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[310px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-line text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">
+                  <th className="px-4 py-2 font-semibold">Bowler</th>
+                  <th className="px-2 py-2 text-right font-semibold">O</th>
+                  <th className="px-2 py-2 text-right font-semibold">R</th>
+                  <th className="px-2 py-2 text-right font-semibold">W</th>
+                  <th className="px-4 py-2 text-right font-semibold">Econ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line/60">
+                {card.bowling.map((b) => (
+                  <tr key={b.id}>
+                    <td className="px-4 py-2.5 font-medium text-fg">{b.name}</td>
+                    <td className="px-2 py-2.5 text-right text-muted tnum">{b.overs}</td>
+                    <td className="px-2 py-2.5 text-right text-muted tnum">{b.runs}</td>
+                    <td className="px-2 py-2.5 text-right font-bold text-fg tnum">{b.wickets}</td>
+                    <td className="px-4 py-2.5 text-right text-xs text-muted tnum">{b.economy.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }
@@ -307,7 +411,8 @@ function ScorecardPanel() {
 function CommentaryPanel() {
   const { state } = useMatch();
   const snapshot = state.snapshot!;
-  const balls = useMemo(
+  const [filter, setFilter] = useState<'all' | 'key'>('all');
+  const allBalls = useMemo(
     () =>
       state.balls
         .filter((b) => b.cycle === snapshot.cycle && b.innings === snapshot.innings)
@@ -315,17 +420,62 @@ function CommentaryPanel() {
         .reverse(),
     [state.balls, snapshot.cycle, snapshot.innings],
   );
-  if (balls.length === 0) {
-    return <EmptyState title="No commentary yet." hint="Lines appear with every ball." />;
+  const aiCount = useMemo(
+    () => allBalls.filter((b) => b.commentary_status === 'ai').length,
+    [allBalls],
+  );
+  const balls = useMemo(
+    () => (filter === 'key' ? allBalls.filter((b) => b.wicket || b.runs_bat === 4 || b.runs_bat === 6) : allBalls),
+    [allBalls, filter],
+  );
+
+  if (allBalls.length === 0) {
+    return <EmptyState title="No commentary yet." hint="Lines appear as soon as the first ball is bowled." />;
   }
+
   return (
-    <div className="card px-4 py-2">
-      <ul>
-        {balls.map((ball) => (
-          <BallFeedItem key={ball.seq} ball={ball} />
-        ))}
-      </ul>
-    </div>
+    <section className="card overflow-hidden" aria-label="Ball commentary">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2.5 sm:px-4">
+        <div>
+          <h2 className="text-sm font-bold text-fg">Commentary</h2>
+          <p className="text-[11px] text-muted tnum">
+            Innings {snapshot.innings} · {allBalls.length} deliveries
+            {aiCount > 0 ? ` · ${aiCount} AI` : ' · Fact-based feed'}
+          </p>
+        </div>
+        <div className="inline-flex rounded-lg border border-line bg-card2 p-0.5" role="group" aria-label="Filter commentary">
+          {(
+            [
+              { key: 'all', label: 'All' },
+              { key: 'key', label: '4s · 6s · W' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={`!min-h-[34px] rounded-md px-2.5 text-xs font-semibold transition-colors ${
+                filter === opt.key ? 'bg-elevated text-fg' : 'text-muted hover:text-fg'
+              }`}
+              onClick={() => setFilter(opt.key)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {balls.length === 0 ? (
+        <div className="p-4">
+          <EmptyState title="No boundaries or wickets in recent deliveries." hint="Switch to All to see every ball." />
+        </div>
+      ) : (
+        <ul>
+          {balls.map((ball) => (
+            <BallFeedItem key={ball.seq} ball={ball} />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -907,11 +1057,27 @@ function MatchScreen() {
   const tabs = isDesktop ? ALL_TABS.filter((t) => DESKTOP_TABS.includes(t.key)) : ALL_TABS;
   const activeTab: TabKey = tabs.some((t) => t.key === rawTab) ? (rawTab as TabKey) : 'live';
 
+  const tabListRef = useRef<HTMLDivElement>(null);
+
   function selectTab(key: TabKey) {
     const next = new URLSearchParams(params);
     if (key === 'live') next.delete('tab');
     else next.set('tab', key);
     setParams(next, { replace: true });
+  }
+
+  function onTabKeyDown(e: React.KeyboardEvent, idx: number) {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = tabs.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const targetTab = tabs[nextIdx];
+    selectTab(targetTab.key);
+    const btn = tabListRef.current?.querySelector<HTMLButtonElement>(`#tab-${targetTab.key}`);
+    btn?.focus();
   }
 
   if (error && !snapshot) {
@@ -959,14 +1125,29 @@ function MatchScreen() {
       </div>
 
       {status !== 'live' && (
-        <div className="mb-3 rounded-xl border border-[#5A4A24] bg-[#2A2312] px-3.5 py-2.5 text-xs text-[#F2C14E]" role="status" aria-live="polite">
-          {status === 'offline' || stale
-            ? 'You are offline. Showing the last saved score.'
-            : status === 'reconnecting'
-              ? 'Connection lost. Reconnecting and catching up…'
-              : status === 'catching_up'
-                ? 'Catching up on missed balls…'
-                : 'Connecting to the live match…'}
+        <div
+          className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-warn/35 bg-warnbg px-3.5 py-2.5 text-xs text-warn"
+          role="status"
+          aria-live="polite"
+        >
+          <span>
+            {status === 'offline' || stale
+              ? 'You are offline. Showing the last saved score.'
+              : status === 'reconnecting'
+                ? 'Connection lost. Reconnecting and catching up…'
+                : status === 'catching_up'
+                  ? 'Catching up on missed balls…'
+                  : 'Connecting to the live match…'}
+          </span>
+          {(status === 'offline' || status === 'reconnecting') && (
+            <button
+              type="button"
+              className="!min-h-[32px] shrink-0 rounded-lg border border-warn/40 px-2.5 font-semibold text-warn hover:bg-warn/10"
+              onClick={retry}
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -976,24 +1157,31 @@ function MatchScreen() {
             <ScoreStrip snapshot={snapshot} status={status} />
           </div>
 
-          <div className="mt-3 overflow-hidden rounded-xl border border-line bg-card" role="tablist" aria-label="Match sections">
-            <div className="flex">
-              {tabs.map((tab) => (
+          <div className="mt-1 overflow-hidden rounded-xl border border-line bg-card">
+            <div
+              ref={tabListRef}
+              className="flex overflow-x-auto no-scrollbar"
+              role="tablist"
+              aria-label="Match sections"
+            >
+              {tabs.map((tab, idx) => (
                 <button
                   key={tab.key}
                   type="button"
                   role="tab"
                   id={`tab-${tab.key}`}
+                  tabIndex={activeTab === tab.key ? 0 : -1}
                   aria-selected={activeTab === tab.key}
                   aria-controls={`panel-${tab.key}`}
                   className={`tab-btn ${
                     activeTab === tab.key ? 'text-accent' : 'text-muted hover:text-fg'
                   }`}
                   onClick={() => selectTab(tab.key)}
+                  onKeyDown={(e) => onTabKeyDown(e, idx)}
                 >
                   {tab.label}
                   {activeTab === tab.key && (
-                    <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" aria-hidden="true" />
+                    <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent" aria-hidden="true" />
                   )}
                 </button>
               ))}
