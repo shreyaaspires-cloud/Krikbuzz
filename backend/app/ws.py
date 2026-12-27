@@ -17,6 +17,7 @@ ws_router = APIRouter()
 SEND_TIMEOUT = 5.0
 HEARTBEAT_SECONDS = 15.0
 REPLAY_CHUNK = 500
+_VERIFIED_MATCHES: set[str] = set()
 
 
 async def _send(ws: WebSocket, message: dict[str, Any]) -> None:
@@ -68,7 +69,12 @@ async def websocket_endpoint(
             await websocket.close(code=4400)
             return
 
-    exists = await runtime.game.ensure_match(matchId)
+    if matchId in _VERIFIED_MATCHES:
+        exists = True
+    else:
+        exists = await runtime.game.ensure_match(matchId)
+        if exists:
+            _VERIFIED_MATCHES.add(matchId)
     if not exists:
         await websocket.close(code=4404)
         return

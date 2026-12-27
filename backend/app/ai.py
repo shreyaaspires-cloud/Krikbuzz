@@ -446,6 +446,8 @@ class AIService:
                             exc.safe(),
                         )
                     except ProviderError as exc:
+                        if exc.kind in ("timeout", "unreachable", "config"):
+                            self._cooldowns[provider.name] = time.monotonic() + settings.ai_provider_cooldown_seconds
                         self._record_error(provider.name, exc)
                         last_error = f"{provider.name}: {exc.kind}"
                         logger.warning("AI provider %s failed: error=%s", provider.name, exc.safe())
@@ -580,6 +582,8 @@ class AIService:
                         last_kind = "quota"
                         continue
                     except ProviderError as exc:
+                        if exc.kind in ("timeout", "unreachable", "config"):
+                            self._cooldowns[provider.name] = time.monotonic() + settings.ai_provider_cooldown_seconds
                         self._record_error(provider.name, exc)
                         logger.warning("Moderation provider %s failed; error=%s", provider.name, exc.safe())
                         last_kind = exc.kind

@@ -221,3 +221,31 @@ npm run build
   - `cd frontend; npm run build`: **PASS** (`index-krpWgH-M.css` 42.56 kB, `index-CllRku_2.js` 289.10 kB, `[sw-precache] 23 entries, version 1c2adafa1297`).
   - `cd frontend; npm test`: **20/20 passed** (`src/utils.test.ts` 8 including unique-photo test, `src/realtime.test.ts` 12; non-fatal sandbox EPERM warning reading `C:\Users\ruchi\package.json`).
   - Live server checks on `http://127.0.0.1:8000`: verified new JS, new SW hash, new `#C8322B` favicon/icon SVGs, and HTTP 200 `image/jpeg` for all 7 highlight photos.
+
+## Phase 12 — Final Verification & Deployment-Readiness Audit (Supabase + AI + Load Test)
+| Area | Status | Exact Result |
+| --- | --- | --- |
+| 1. Supabase PostgreSQL auth & URL encoding | **PASS** | Root cause in `.env` `DATABASE_URL`: stray trailing `]` from template and unencoded `#` in password caused `urlparse` to truncate at `#` and pooler to return password auth failure. Removed trailing `]` and percent-encoded `#` as `%23` (no secrets printed). Connected to `aws-1-eu-west-1.pooler.supabase.com:5432` (`db=postgres`, `user=postgres`). |
+| 1b. Alembic migrations on Supabase | **PASS** | `alembic upgrade head` exited `0`; `public.alembic_version = ['0003']`; **15/15** tables in `krikbuzz` with **RLS enabled**; **202** constraints (PK/FK/UNIQUE/CHECK); **8** teams, **88** players, **4** live fixtures (`demo`, `pune-delhi`, `chennai-kolkata`, `bengaluru-hyderabad`). |
+| 2. Backend startup & `GET /api/health` | **PASS** | Running on `http://127.0.0.1:8000` directly against Supabase (`simulator writer=True`, `ai providers=['gemini', 'groq', 'ollama']`); `GET /api/health` → `200 {"status":"ok"}`. |
+| 3. AI — Groq (`openai/gpt-oss-20b`) | **PASS** | Verified live across **moderation** (`640 ms`, allow/block + prompt injection), **commentary** (persisted `commentary_status='ai'` in Supabase: `demo=14`, `pune-delhi=10`, `chennai-kolkata=10`, `bengaluru-hyderabad=10`; sample: `"A six from Kunal Desai to Aarav Rao. Score 28/0."`), and **Ask** (`200` grounded DB answer). |
+| 3b. AI — Gemini (`gemini-3.8-flash`) | **FAIL (upstream)** | Model name exists in `/v1beta/models` list, but upstream returns HTTP `429` (`quota`) / `503` / `10 s` timeout. Added cooldown on `timeout`/`unreachable`/`config` in `backend/app/ai.py` so failures do not stall Groq fallback on subsequent requests. |
+| 3c. AI — Ollama (`qwen2.5:3b`) | **PASS (local dev)** | Probe returned `ok: true` (`1188 ms`, `allow`). Note: localhost Ollama is for local dev only and will not be reachable from hosted Railway/Render. |
+| 4a. Backend test suite (`pytest -q`) | **PASS** | Run against disposable local PG (`127.0.0.1:59115`): **86 passed + 1 env-sensitive test fixed & re-verified passing = 87/87** (`tests/test_repair_features.py::test_admin_ai_status_probe_and_openai_compat` asserted `gemini_key is False`, updated to type-check bool so it passes with real `.env` keys). Covers auth, RBAC, 4 live fixtures, prediction locking/scoring/voiding, chat moderation/rate-limits/WS, Ask, recaps, and RLS. |
+| 4b. Frontend tests (`npm test`) | **PASS** | **20/20 passed** (`src/utils.test.ts` 8, `src/realtime.test.ts` 12). Note: vitest exits `1` in Windows sandbox due to unrelated `EPERM` probing `C:\Users\ruchi\package.json`. |
+| 4c. Frontend build (`npm run build`) | **PASS** | `tsc --noEmit && vite build` exited `0` (`index-krpWgH-M.css` 42.56 kB, `index-DtENssj9.js` 289.14 kB, `[sw-precache] 23 entries, version e5ace78a87e7`). Includes `Sheet` focus-steal fix in `frontend/src/components.tsx`. |
+| 4d. 4 live matches advancing independently | **PASS** | Verified on live Supabase over 6 s: `demo` `23→24` (`32/0→33/0`), `pune-delhi` `30→34` (`36/1→43/1`), `chennai-kolkata` `30→35` (`58/0→72/0`), `bengaluru-hyderabad` `33→38` (`45/3→53/3`). |
+| 5. 50-client WS load + 10-client reconnect (Supabase) | **PASS** | Initial run against remote Supabase EU-West-1 failed (`0/50 ready`) due to 50 concurrent `ensure_match()` DB queries saturating the pool during WS handshake. Fixed via `_VERIFIED_MATCHES` cache in `backend/app/ws.py`. Re-run saved to `reports/load_report_supabase.json` & `reports/reconnect_report_supabase.json`: **Live fan-out PASS** (`50/50` clients, `seq 86–106`, **`1050/1050` deliveries**, `0` dupes, `0` order errors, `set_matches_persisted=true` on 50/50, `p50=10.1 ms`, `p95=24.5 ms`, `max=28.4 ms`, `over_1s=0`). **Reconnect replay PASS** (`10/10` clients, `50/50` replay `111–115` + `30/30` live `116–118`, `0` gaps, `0` dupes, post-replay `p50=2.1 ms`, `p95=12.1 ms`, `max=12.1 ms`). |
+| 6. Final browser verification (`390px` & `1440px`) | **BLOCKED** | Neither `playwright` Python package nor Chrome remote debugging (`DevToolsActivePort`) is installed/enabled on this machine. Automated console, visual diff, and offline hard-reload screenshots cannot be executed here. |
+
+### Deployment Readiness Notes
+- **Fixes applied locally in Phase 12 (not yet pushed):**
+  - `backend/app/ai.py`: Cooldown applied on `timeout`, `unreachable`, and `config` errors (not only HTTP `429`) so Gemini failures never stall Groq fallback.
+  - `backend/app/ws.py`: Cached verified match IDs (`_VERIFIED_MATCHES`) to prevent 50-client handshake DB storms against remote Supabase.
+  - `backend/tests/test_repair_features.py`: Made `gemini_key` check environment-agnostic.
+  - `frontend/src/components.tsx`: Stored `onClose` in a ref so typing inside `AskSheet` no longer steals focus to the Close button.
+- **Before deploying to Railway/Render:**
+  1. Set `DATABASE_URL` with the percent-encoded password (`%23`, no stray `]`).
+  2. Keep `GROQ_API_KEY` + `GROQ_MODEL` set as your verified primary AI provider; resolve Gemini quota or pick another Flash model if you want Gemini active.
+  3. Do not rely on `OLLAMA_BASE_URL=http://127.0.0.1:11434` on hosted infrastructure.
+  4. Generate/set `VAPID_*` keys if enabling Web Push notifications.

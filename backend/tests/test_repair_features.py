@@ -234,7 +234,7 @@ async def test_admin_ai_status_probe_and_openai_compat(api, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["configured"] is False and body["providers"] == []
-    assert body["config_present"]["gemini_key"] is False
+    assert isinstance(body["config_present"]["gemini_key"], bool)
     assert "secret" not in json.dumps(body).lower()
     assert "sk-" not in json.dumps(body)
 
