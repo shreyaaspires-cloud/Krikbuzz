@@ -27,6 +27,7 @@ from .auth import (
     verify_password,
 )
 from .chat import consume_attempt
+from .demo_standings import get_demo_profile, get_demo_standings
 from .config import get_settings
 from .db import get_db, get_session_factory
 from .errors import ApiError
@@ -239,6 +240,67 @@ async def get_highlight_recap(match_id: str, cycle: int, db: AsyncSession = Depe
 async def get_leaderboard(match_id: str, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     entries = await runtime.game.leaderboard(db, match_id)
     return {"leaderboard": entries, "entries": entries}
+
+
+@router.get("/api/matches/{match_id}/leaderboard/demo")
+async def get_demo_leaderboard(match_id: str, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """Explicit, visibly labelled fictional Demo standings preview (isolated from real rankings)."""
+    exists = (await db.execute(text("SELECT 1 FROM krikbuzz.matches WHERE id=:m"), {"m": match_id})).first()
+    if exists is None:
+        raise ApiError(404, "match_not_found", "Match not found")
+    entries = get_demo_standings(match_id)
+    return {"demo": True, "label": "Demo standings", "leaderboard": entries, "entries": entries}
+
+
+@router.get("/api/matches/{match_id}/leaderboard/profile/{user_id}")
+async def get_public_leaderboard_profile(
+    match_id: str, user_id: str, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Compact public-only profile for a real or demo leaderboard entry (no email/secrets)."""
+    exists = (await db.execute(text("SELECT 1 FROM krikbuzz.matches WHERE id=:m"), {"m": match_id})).first()
+    if exists is None:
+        raise ApiError(404, "match_not_found", "Match not found")
+    demo_entry = get_demo_profile(user_id, match_id)
+    if demo_entry is not None:
+        return demo_entry
+    row = (
+        await db.execute(
+            text(
+                "SELECT u.id::text AS user_id, u.name, "
+                "COUNT(p.id)::int AS predictions_total, "
+                "COUNT(p.id) FILTER (WHERE p.status='scored')::int AS predictions_scored, "
+                "COUNT(p.id) FILTER (WHERE p.status='void')::int AS predictions_void, "
+                "COALESCE(SUM(p.points) FILTER (WHERE p.status='scored'), 0)::int AS points, "
+                "COUNT(p.id) FILTER (WHERE p.points=10)::int AS exact, "
+                "COUNT(p.id) FILTER (WHERE p.points > 0)::int AS correct "
+                "FROM krikbuzz.users u LEFT JOIN krikbuzz.predictions p "
+                "ON p.user_id=u.id AND p.match_id=:m "
+                "WHERE u.id::text=:u AND u.role='fan' "
+                "GROUP BY u.id, u.name"
+            ),
+            {"m": match_id, "u": user_id},
+        )
+    ).mappings().first()
+    if row is None:
+        raise ApiError(404, "user_not_found", "Profile not found")
+    scored = int(row["predictions_scored"] or 0)
+    accuracy = round(100.0 * int(row["correct"] or 0) / scored, 1) if scored else 0.0
+    parts = [p for p in str(row["name"]).strip().split() if p]
+    init = (parts[0][0] + parts[-1][0]).upper() if len(parts) >= 2 else (parts[0][:2].upper() if parts else "?")
+    return {
+        "user_id": row["user_id"],
+        "name": row["name"],
+        "initials": init,
+        "points": int(row["points"] or 0),
+        "predictions_total": int(row["predictions_total"] or 0),
+        "predictions_scored": scored,
+        "predictions_void": int(row["predictions_void"] or 0),
+        "exact": int(row["exact"] or 0),
+        "correct": int(row["correct"] or 0),
+        "accuracy": accuracy,
+        "is_demo": False,
+        "match_id": match_id,
+    }
 
 
 # -------------------------------------------------------------- predictions

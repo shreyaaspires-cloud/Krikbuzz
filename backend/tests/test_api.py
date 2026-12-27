@@ -442,7 +442,7 @@ async def test_void_on_all_out_and_chase_new_cycle(api):
             "SELECT over_no, state FROM krikbuzz.overs WHERE match_id='demo' AND cycle_id=1 AND innings=1 ORDER BY over_no"
         ).fetchall())
         assert over_states == {1: "completed", 2: "void", 3: "void"}
-        assert conn.execute("SELECT status FROM krikbuzz.innings WHERE cycle_id=1 AND innings=1").fetchone()[0] == "completed"
+        assert conn.execute("SELECT status FROM krikbuzz.innings WHERE match_id='demo' AND cycle_id=1 AND innings=1").fetchone()[0] == "completed"
         assert conn.execute("SELECT status, target FROM krikbuzz.innings WHERE cycle_id=1 AND innings=2").fetchone() == ("live", 1)
         assert conn.execute("SELECT count(*) FROM krikbuzz.innings_summaries WHERE cycle_id=1 AND innings=1").fetchone()[0] == 1
 
@@ -553,7 +553,7 @@ async def test_full_cycle_rollover_seeded(api):
     with db_conn() as conn:
         assert conn.execute("SELECT count(*) FROM krikbuzz.innings_summaries WHERE cycle_id=1").fetchone()[0] == 2
         assert conn.execute("SELECT count(*) FROM krikbuzz.cycles WHERE status='completed'").fetchone()[0] == 1
-        assert conn.execute("SELECT count(*) FROM krikbuzz.overs WHERE cycle_id=1 AND innings IN (1,2) AND state IN ('open','started')").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM krikbuzz.overs WHERE match_id='demo' AND cycle_id=1 AND innings IN (1,2) AND state IN ('open','started')").fetchone()[0] == 0
         # No pending predictions left from cycle 1.
         assert conn.execute("SELECT count(*) FROM krikbuzz.predictions WHERE cycle_id=1 AND status='pending'").fetchone()[0] == 0
     # Ball snapshots in cycle 1 are immutable: final ball of first innings holds a completed score.

@@ -1,6 +1,7 @@
 import type {
   Ball,
   ChatMessage,
+  DemoLeaderboardResponse,
   HighlightList,
   HighlightRecap,
   InningsSummary,
@@ -8,6 +9,7 @@ import type {
   MatchSummary,
   Prediction,
   ProfileResponse,
+  PublicProfile,
   Scorecard,
   Snapshot,
   User,
@@ -114,6 +116,10 @@ export const apiClient = {
     api<HighlightRecap>(`/api/matches/${encodeURIComponent(id)}/highlights/${cycle}`),
   leaderboard: (id: string) =>
     api<{ leaderboard: LeaderEntry[]; entries: LeaderEntry[] }>(`/api/matches/${encodeURIComponent(id)}/leaderboard`),
+  demoLeaderboard: (id: string) =>
+    api<DemoLeaderboardResponse>(`/api/matches/${encodeURIComponent(id)}/leaderboard/demo`),
+  publicProfile: (id: string, userId: string) =>
+    api<PublicProfile>(`/api/matches/${encodeURIComponent(id)}/leaderboard/profile/${encodeURIComponent(userId)}`),
   predictionsMe: (id: string) =>
     api<{ predictions: Prediction[] }>(`/api/matches/${encodeURIComponent(id)}/predictions/me`),
   predict: (id: string, innings: number, over: number, bucket: string) =>

@@ -102,11 +102,22 @@ DELETE FROM krikbuzz.users WHERE role <> 'admin';
 UPDATE krikbuzz.matches SET status='live', current_cycle=1, current_innings=1, last_seq=0,
   snapshot='{"score":{"runs":0,"wickets":0,"balls":0,"overs":"0.0","run_rate":0,"target":null},"extras":{"wides":0,"no_balls":0}}'::jsonb,
   updated_at=now()
-  WHERE id='demo';
-INSERT INTO krikbuzz.cycles(match_id, cycle_id, team_first, team_second) VALUES ('demo', 1, 'blue', 'gold');
-INSERT INTO krikbuzz.innings(match_id, cycle_id, innings, batting_team, bowling_team, striker_id, non_striker_id)
-  VALUES ('demo', 1, 1, 'blue', 'gold', 'blue-01', 'blue-02');
-INSERT INTO krikbuzz.overs(match_id, cycle_id, innings, over_no) VALUES ('demo', 1, 1, 1);
+  WHERE id IN ('demo', 'pune-delhi', 'chennai-kolkata', 'bengaluru-hyderabad');
+INSERT INTO krikbuzz.cycles(match_id, cycle_id, team_first, team_second) VALUES
+  ('demo', 1, 'blue', 'gold'),
+  ('pune-delhi', 1, 'pune', 'delhi'),
+  ('chennai-kolkata', 1, 'chennai', 'kolkata'),
+  ('bengaluru-hyderabad', 1, 'bengaluru', 'hyderabad');
+INSERT INTO krikbuzz.innings(match_id, cycle_id, innings, batting_team, bowling_team, striker_id, non_striker_id) VALUES
+  ('demo', 1, 1, 'blue', 'gold', 'blue-01', 'blue-02'),
+  ('pune-delhi', 1, 1, 'pune', 'delhi', 'pune-01', 'pune-02'),
+  ('chennai-kolkata', 1, 1, 'chennai', 'kolkata', 'chennai-01', 'chennai-02'),
+  ('bengaluru-hyderabad', 1, 1, 'bengaluru', 'hyderabad', 'bengaluru-01', 'bengaluru-02');
+INSERT INTO krikbuzz.overs(match_id, cycle_id, innings, over_no) VALUES
+  ('demo', 1, 1, 1),
+  ('pune-delhi', 1, 1, 1),
+  ('chennai-kolkata', 1, 1, 1),
+  ('bengaluru-hyderabad', 1, 1, 1);
 """
 
 

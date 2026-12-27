@@ -163,14 +163,14 @@ function WicketPushCard() {
           </p>
         </div>
         {subscribed && (
-          <span className="shrink-0 rounded-full border border-accent/35 bg-accent/12 px-2.5 py-0.5 text-[10px] font-semibold text-accent">
+          <span className="shrink-0 rounded-full border border-sage2 bg-sage px-2.5 py-0.5 text-[10px] font-semibold text-accent">
             On
           </span>
         )}
       </div>
 
       {error && (
-        <p className="mt-2.5 text-xs text-[#FFB4B6]" role="alert">
+        <p className="mt-2.5 text-xs text-wicket" role="alert">
           {error}
         </p>
       )}
@@ -239,7 +239,7 @@ export default function ProfilePage() {
     return (
       <PageShell>
         <section>
-          <h1 className="text-2xl font-extrabold tracking-tight text-fg">Profile</h1>
+          <h1 className="editorial-title text-[32px] text-fg">Profile</h1>
           <div className="card mt-4 p-6 text-center">
             <p className="text-sm text-muted">Log in to view your points, accuracy and prediction history.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -289,9 +289,9 @@ export default function ProfilePage() {
         {stats && (
           <>
             <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-xl border border-accent/25 bg-accent/10 px-3 py-3">
+              <div className="rounded-xl border border-sage2 bg-sage px-3 py-3">
                 <p className="text-[11px] font-medium text-muted">Total points</p>
-                <p className="mt-1 text-2xl font-extrabold text-accent tnum">{stats.points}</p>
+                <p className="mt-1 text-2xl font-bold text-accent tnum">{stats.points}</p>
               </div>
               <div className="rounded-xl border border-line bg-card2 px-3 py-3">
                 <p className="text-[11px] font-medium text-muted">Predictions</p>

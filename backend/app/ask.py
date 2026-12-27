@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .ai import AIService
 from .errors import ApiError
-from .scoring import PLAYER_BY_NAME, PLAYER_NAMES, ROSTER, TEAMS, overs_display, run_rate
+from .scoring import PLAYER_BY_NAME, PLAYER_NAMES, ROSTER, TEAMS, fixture_info, overs_display, run_rate
 
 UNSUPPORTED_ANSWER = (
     "I can't answer that from the live match data. I don't have enough match data to answer that question. "
@@ -595,18 +595,25 @@ async def answer_question_detailed(
     if exists is None:
         raise ApiError(404, "match_not_found", "Match not found")
 
+    _, ta, tb = fixture_info(match_id)
+    allowed_names = list(ROSTER[ta]) + list(ROSTER[tb])
+    allowed_ids = {PLAYER_BY_NAME[n.lower()] for n in allowed_names if n.lower() in PLAYER_BY_NAME}
     previous: str | None = None
     if isinstance(last_player, str):
         raw_prev = last_player.strip()
-        if raw_prev in PLAYER_NAMES:
+        if raw_prev in PLAYER_NAMES and raw_prev in allowed_ids:
             previous = raw_prev
-        elif raw_prev.lower() in PLAYER_BY_NAME:
+        elif raw_prev.lower() in PLAYER_BY_NAME and PLAYER_BY_NAME[raw_prev.lower()] in allowed_ids:
             previous = PLAYER_BY_NAME[raw_prev.lower()]
     route = rule_intent(question, previous)
+    if route is not None and route[1] is not None and route[1] not in allowed_ids:
+        route = None
     source = "verified_sql"
     requested_innings: int | None = None
     if route is None:
-        intent, pid, innings_hint = await ai.classify_intent(question, ROSTER_NAMES, previous)
+        intent, pid, innings_hint = await ai.classify_intent(question, allowed_names, previous)
+        if pid is not None and pid not in allowed_ids:
+            return AskResult(UNSUPPORTED_ANSWER, False, "unsupported", "unsupported")
         source = "intent_llm"
         if intent not in _SUPPORTED_INTENTS:
             return AskResult(UNSUPPORTED_ANSWER, False, "unsupported", "unsupported")

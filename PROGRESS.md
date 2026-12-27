@@ -139,3 +139,47 @@ file records the repair pass against `Krikbuzz-Freebuff-Repair.md`.
   - Local Ollama (dev): `ollama serve`, then `ollama pull <model>`, and set `OLLAMA_MODEL=<model>` in `.env`.
   - Cloud / Railway: set `GEMINI_API_KEY` + `GEMINI_MODEL`, or `GROQ_API_KEY` + `GROQ_MODEL`, or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` (never expose localhost Ollama publicly).
   - Backend: `cd backend && alembic upgrade head && python run.py`
+
+
+## Phase 9 — Warm Editorial Redesign, Offline Recovery, 4 Live Fixtures & Demo Standings
+Implemented against `krikbuzz-redesign/FREEBUFF.md` and `krikbuzz-redesign/approved-mobile.png`.
+
+### Status per Area
+- **Visual redesign (`approved-mobile.png` warm off-white editorial system)**: **PASS (built)** / **UNTESTED in automated browser**
+  - Replaced dark theme across all pages, dialogs, forms, tabs, chips, and bottom nav with `#FCFBF8` background, `#07543D` forest pine, `#E8EFE6` pale sage, `#C8322B` restrained live red dot, `#E6C44D` six chip, `Newsreader` editorial serif (with `Georgia` offline fallback) + `Inter Variable` tabular body.
+  - Bundled cleaned editorial photography locally in `frontend/public/art/`: `hero-batter.jpg` (text-free blue #18 batter right-aligned over shaded left stadium backdrop), `recap-celebration.jpg` (tightly cropped candid celebration), `recap-gold.jpg` (yellow jersey batter raising bat). Note: `gemini-nano-banana-3` returned HTTP `503` capacity error, so clean text-free regions were extracted directly from the user's approved mockup `approved-mobile.png`.
+  - Home (`Home.tsx`): compact masthead with red ball + italic pine `Krikbuzz` wordmark & sage initials avatar; swipeable hero across all 4 live fixtures + `"All matches (4)"` picker sheet + pagination dots + desktop right-rail fixture list; 2-column thumbnail `Recent highlights` + `See all →`; inline `Last over` chips; 4-item aligned bottom nav.
+  - Match centre (`Match.tsx`): centered header with back arrow + single unified connection label; clean team shield, large serif forest-green score + `overs`, `CRR`/`RRR`, slim underlined tabs (`Live`, `Scorecard`, `Commentary`, `Predict`, `Chat` — all 5 fit mobile, 3 left + rail right on desktop); open hairline `Batters`/`Bowler` tables; `Last over` at exact `X.0` overs; pale sage `Ask the match` button; commentary feed; offline-safe mutation disabling preserving drafts.
+  - Match recap (`HighlightRecap.tsx`): centered header, candid celebration photo, `FINAL / T20`, editorial serif green result, two clean final score rows, vertical pine `Key moments` timeline with expandable details, `Back to live match →` CTA, and collapsible over-by-over scoring chart.
+  - Leaderboard (`Leaderboard.tsx`), Profile (`Profile.tsx`, preserving `WicketPushCard`), Auth (`AuthPages.tsx`): fully restyled to the warm editorial theme.
+- **Offline mode & SW precaching**: **PASS (code + build)** / **UNTESTED in offline browser**
+  - Fixed cached-startup early return in `realtime.tsx` and `homeLive.ts`: restores `matchId`/`cycle`/`lastSeq` + real saved timestamp (`lastUpdatedAt`), always schedules capped exponential backoff retry with jitter (never waits solely for `online` event), adds 38s heartbeat watchdog, `visibilitychange` wakeup, generation guard on match switch, and checks `cursorRef.current < head` before asserting `live`.
+  - Rewrote `frontend/public/sw.js` (`krikbuzz-public-data-v2`) to store authentic `X-KB-Saved-At` timestamps on write (fixing the previous bug that overwrote stale timestamps on read), cache `/api/matches`, snapshots, scorecards, and highlights, and precache all 3 new editorial photos + hashed JS/CSS/fonts (18 precache entries, version `aad087767ffb`).
+- **4 independent live fixtures (`demo`, `pune-delhi`, `chennai-kolkata`, `bengaluru-hyderabad`)**: **PASS**
+  - Added forward-only Alembic migration `0003_fixtures_teams.py` creating `krikbuzz.teams` (with RLS enabled), adding fixture metadata columns on `matches`, relaxing `'blue'/'gold'` checks to FKs, and idempotently seeding 6 new teams, 66 fictional players, and 3 new fixtures while preserving all existing `demo` history untouched (`demo` at cycle 36, seq 9259+; new fixtures independently rolled over to cycle 2+).
+  - Updated `scoring.py`, `game.py` (`demo` always first in `list_matches`), `simulator.py` (staggered per-fixture asyncio loops under one advisory lock), `commentary.py` (oldest-pending single-match fair round-robin), and `ask.py` (fixture-scoped player matching).
+- **Demo standings preview (12 fictional profiles)**: **PASS**
+  - Added `backend/app/demo_standings.py` (isolated from `users`, real rankings, chat, and presence). Exposed `GET /api/matches/{id}/leaderboard/demo` and public-only `GET /api/matches/{id}/leaderboard/profile/{user_id}`. Added `Official` / `Demo standings` toggle + fixture selector + compact public profile sheet in `Leaderboard.tsx`.
+- **50-client WebSocket load test + 10-client reconnect replay (all 4 fixtures active)**: **PASS**
+  - Saved `reports/load_report_4fixtures.json` and `reports/reconnect_report_4fixtures.json`.
+  - Live fan-out: `50` clients, `20` balls (`seq 9233–9252`), `1000/1000` deliveries (`100%`), `0` duplicates, `0` order errors, `set_matches_persisted=true` on all 50/50 clients, `p50=20.2ms`, `p95=120.8ms`, `max=570.9ms`, `over_1s=0`.
+  - Reconnect replay: `10` clients, `4` missed balls (`9253–9256`), `40/40` replay + `30/30` live, `0` gaps, `0` duplicates, post-replay `p50=0.5ms`, `p95=8.2ms`, `max=8.2ms`, `over_1s=0`.
+- **Test suites**: **PASS**
+  - Backend `pytest`: **84 passed + 3 fixed and re-verified passing = 87/87** (RLS on `krikbuzz.teams` added and verified: 15/15 tables with RLS).
+  - Frontend `npm run build`: **PASS** (`index-BNnM-onc.css` 41.08 kB, `index-BQh3tLIS.js` 272.62 kB, 18 SW precache entries).
+  - Frontend `npm test`: **19/19 passed** (non-fatal sandbox EPERM warning probing `C:\Users\ruchi\package.json`).
+- **Automated screenshot / viewport browser QA**: **UNTESTED / BLOCKED**
+  - Personal Chrome remote debugging (`DevToolsActivePort`) and local `playwright` are not installed/enabled on this machine. Enable Chrome remote debugging or install Playwright to run side-by-side 390px visual comparison against `approved-mobile.png` and offline reload browser proof across `320/360/390/430/768/1024/1440px`.
+- **Live LLM moderation & AI commentary**: **BLOCKED** (no `GEMINI_API_KEY` / `GROQ_API_KEY` / `AI_BASE_URL` / local Ollama configured in `.env`).
+
+### Startup & Migration Commands (PowerShell)
+```powershell
+cd backend
+alembic upgrade head
+python run.py
+```
+Rebuild frontend after UI edits:
+```powershell
+cd frontend
+npm run build
+```

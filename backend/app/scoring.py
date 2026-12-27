@@ -8,8 +8,44 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field, replace
 
-TEAMS: dict[str, str] = {"blue": "Mumbai Blues", "gold": "Coastal Gold"}
+TEAMS: dict[str, str] = {
+    "blue": "Mumbai Blues",
+    "gold": "Coastal Gold",
+    "pune": "Pune Falcons",
+    "delhi": "Delhi Royals",
+    "chennai": "Chennai Waves",
+    "kolkata": "Kolkata Knights",
+    "bengaluru": "Bengaluru Strikers",
+    "hyderabad": "Hyderabad Comets",
+}
+TEAM_CODES: dict[str, str] = {
+    "blue": "MB",
+    "gold": "CG",
+    "pune": "PF",
+    "delhi": "DR",
+    "chennai": "CW",
+    "kolkata": "KK",
+    "bengaluru": "BS",
+    "hyderabad": "HC",
+}
 MATCH_TITLE = "Mumbai Blues vs Coastal Gold"
+
+FIXTURES: tuple[tuple[str, str, str, str], ...] = (
+    ("demo", "Mumbai Blues vs Coastal Gold", "blue", "gold"),
+    ("pune-delhi", "Pune Falcons vs Delhi Royals", "pune", "delhi"),
+    ("chennai-kolkata", "Chennai Waves vs Kolkata Knights", "chennai", "kolkata"),
+    ("bengaluru-hyderabad", "Bengaluru Strikers vs Hyderabad Comets", "bengaluru", "hyderabad"),
+)
+FIXTURE_BY_ID: dict[str, tuple[str, str, str]] = {
+    mid: (title, ta, tb) for mid, title, ta, tb in FIXTURES
+}
+FIXTURE_IDS: tuple[str, ...] = tuple(mid for mid, _, _, _ in FIXTURES)
+
+
+def fixture_info(match_id: str) -> tuple[str, str, str]:
+    """Return (title, team_a_id, team_b_id) for a known fixture."""
+    return FIXTURE_BY_ID.get(match_id, (MATCH_TITLE, "blue", "gold"))
+
 
 BLUE_NAMES = [
     "Aarav Rao", "Dev Mehta", "Ishan Kulkarni", "Kabir Sen", "Neil Joshi", "Rishi Patil",
@@ -19,7 +55,40 @@ GOLD_NAMES = [
     "Rohan Shah", "Kunal Desai", "Aditya Iyer", "Aman Singh", "Varun Sethi", "Krish Dutta",
     "Nikhil Paul", "Harsh Soni", "Samar Roy", "Mihir Jain", "Dhruv Kale",
 ]
-ROSTER: dict[str, list[str]] = {"blue": BLUE_NAMES, "gold": GOLD_NAMES}
+PUNE_NAMES = [
+    "Raghav Deshmukh", "Tanmay Sawant", "Soham Patwardhan", "Pranav Gokhale", "Advait Shinde",
+    "Chinmay Jadhav", "Atharva Pawar", "Kedar More", "Sanket Bhosale", "Mayank Kulkarni", "Tejas Chavan",
+]
+DELHI_NAMES = [
+    "Vikram Khanna", "Arnav Malhotra", "Rishabh Bansal", "Yuvraj Bhatia", "Karan Tandon",
+    "Naman Arora", "Dhruv Luthra", "Sahil Grover", "Aryan Chawla", "Harshil Puri", "Gaurav Saini",
+]
+CHENNAI_NAMES = [
+    "Karthik Raman", "Surya Subramanian", "Pradeep Natarajan", "Arvind Krishnan", "Ashwin Balaji",
+    "Viknesh Menon", "Nitin Venkat", "Rakesh Sundaram", "Manoj Raghavan", "Deepak Narayanan", "Siddharth Iyer",
+]
+KOLKATA_NAMES = [
+    "Sourav Chatterjee", "Anirban Banerjee", "Subham Mukherjee", "Ritwik Ghosh", "Debjit Sarkar",
+    "Arka Bhattacharya", "Sayan Dasgupta", "Prosenjit Roy", "Tuhin Mitra", "Koushik Bose", "Indranil Sen",
+]
+BENGALURU_NAMES = [
+    "Darshan Gowda", "Nihal Hegde", "Chetan Shetty", "Akhil Rao", "Varun Kamath",
+    "Pavan Naik", "Shreyas Bhat", "Rohan Alva", "Suhas Pai", "Vinay Kulkarni", "Kiran Acharya",
+]
+HYDERABAD_NAMES = [
+    "Sai Reddy", "Tarun Varma", "Abhishek Raju", "Naveen Goud", "Sandeep Naidu",
+    "Prashanth Rao", "Kishore Sharma", "Harsha Teja", "Charan Prasad", "Pramod Kumar", "Vamsi Krishna",
+]
+ROSTER: dict[str, list[str]] = {
+    "blue": BLUE_NAMES,
+    "gold": GOLD_NAMES,
+    "pune": PUNE_NAMES,
+    "delhi": DELHI_NAMES,
+    "chennai": CHENNAI_NAMES,
+    "kolkata": KOLKATA_NAMES,
+    "bengaluru": BENGALURU_NAMES,
+    "hyderabad": HYDERABAD_NAMES,
+}
 
 PLAYERS: list[tuple[str, str, str, int]] = []
 PLAYER_NAMES: dict[str, str] = {}

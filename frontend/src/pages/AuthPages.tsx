@@ -19,7 +19,7 @@ function ErrorBox({ message, retryUntil }: { message: string; retryUntil: number
   }, [retryUntil]);
   const remaining = retryUntil ? Math.max(0, Math.ceil((retryUntil - now) / 1000)) : 0;
   return (
-    <div role="alert" className="rounded-xl border border-wicket/40 bg-wicketbg/60 px-3.5 py-2.5 text-sm text-[#FFB4B6]">
+    <div role="alert" className="rounded-xl border border-wicket/30 bg-wicketbg px-3.5 py-2.5 text-sm text-wicket">
       {message}
       {remaining > 0 && <span className="ml-1 font-semibold">Try again in {remaining}s.</span>}
     </div>
@@ -63,10 +63,7 @@ export function LoginPage() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     clear();
-    if (!email.trim() || !password) {
-      handle(new ApiError(422, 'invalid', 'Enter your email and password.'));
-      return;
-    }
+    if (!email.trim() || !password) return handle(new ApiError(422, 'invalid', 'Enter your email and password.'));
     setBusy(true);
     try {
       await login(email.trim(), password);
@@ -82,12 +79,12 @@ export function LoginPage() {
     <div className="min-h-[100dvh] bg-bg px-4 py-8">
       <div className="mx-auto w-full max-w-md">
         <Logo />
-        <div className="card mt-6 p-5 sm:p-6">
-          <h1 className="text-xl font-bold">Welcome back</h1>
-          <p className="mt-1 text-sm text-muted">Log in to predict, chat and ask the match.</p>
-          <form className="mt-4 space-y-3" onSubmit={submit} noValidate>
+        <div className="card mt-6 p-6">
+          <h1 className="editorial-title text-[28px] text-fg">Welcome back</h1>
+          <p className="mt-1 text-sm text-muted">Log in to predict overs, chat and ask the match.</p>
+          <form className="mt-5 space-y-3.5" onSubmit={submit} noValidate>
             {error && <ErrorBox message={error} retryUntil={retryUntil} />}
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-fg">
               Email
               <input
                 className="input mt-1"
@@ -97,10 +94,9 @@ export function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 required
-                aria-invalid={!!error}
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-fg">
               Password
               <input
                 className="input mt-1"
@@ -112,7 +108,7 @@ export function LoginPage() {
                 required
               />
             </label>
-            <button type="submit" className="btn-primary w-full" disabled={busy}>
+            <button type="submit" className="btn-primary w-full rounded-xl" disabled={busy}>
               {busy ? 'Logging in…' : 'Log in'}
             </button>
           </form>
@@ -124,9 +120,7 @@ export function LoginPage() {
           </p>
         </div>
         <p className="mt-4 text-center text-xs text-muted">
-          <Link to="/" className="hover:text-fg">
-            Back to live match
-          </Link>
+          <Link to="/" className="hover:text-fg">Back to live matches</Link>
         </p>
       </div>
     </div>
@@ -168,12 +162,12 @@ export function SignupPage() {
     <div className="min-h-[100dvh] bg-bg px-4 py-8">
       <div className="mx-auto w-full max-w-md">
         <Logo />
-        <div className="card mt-6 p-5 sm:p-6">
-          <h1 className="text-xl font-bold">Create your free account</h1>
-          <p className="mt-1 text-sm text-muted">Predict overs, join the chat and ask the match. Free points only.</p>
-          <form className="mt-4 space-y-3" onSubmit={submit} noValidate>
+        <div className="card mt-6 p-6">
+          <h1 className="editorial-title text-[28px] text-fg">Create your account</h1>
+          <p className="mt-1 text-sm text-muted">Free points only — no wagering or entry fees.</p>
+          <form className="mt-5 space-y-3.5" onSubmit={submit} noValidate>
             {error && <ErrorBox message={error} retryUntil={retryUntil} />}
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-fg">
               Name
               <input
                 className="input mt-1"
@@ -186,7 +180,7 @@ export function SignupPage() {
                 required
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-fg">
               Email
               <input
                 className="input mt-1"
@@ -199,7 +193,7 @@ export function SignupPage() {
                 required
               />
             </label>
-            <label className="block text-sm font-medium">
+            <label className="block text-sm font-medium text-fg">
               Password
               <input
                 className="input mt-1"
@@ -213,7 +207,7 @@ export function SignupPage() {
                 required
               />
             </label>
-            <button type="submit" className="btn-primary w-full" disabled={busy}>
+            <button type="submit" className="btn-primary w-full rounded-xl" disabled={busy}>
               {busy ? 'Creating account…' : 'Create account'}
             </button>
           </form>
@@ -225,9 +219,7 @@ export function SignupPage() {
           </p>
         </div>
         <p className="mt-4 text-center text-xs text-muted">
-          <Link to="/" className="hover:text-fg">
-            Back to live match
-          </Link>
+          <Link to="/" className="hover:text-fg">Back to live matches</Link>
         </p>
       </div>
     </div>

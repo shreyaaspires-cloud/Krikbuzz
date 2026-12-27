@@ -45,26 +45,33 @@ export function overBallName(over: number, ball: number): string {
 }
 
 export function statusClass(status: string): string {
-  if (status === 'live') return 'bg-accent/12 text-accent border-accent/30';
+  if (status === 'live') return 'text-live border-transparent bg-transparent';
   if (status === 'catching_up' || status === 'reconnecting' || status === 'offline') {
-    return 'bg-warnbg text-warn border-warn/35';
+    return 'text-warn border-warn/25 bg-warnbg';
   }
-  return 'bg-[#172621] text-muted border-line';
+  return 'text-muted border-line bg-card2';
 }
 
 export function statusText(status: string): string {
   switch (status) {
     case 'live':
-      return 'Live';
+      return 'LIVE';
     case 'catching_up':
       return 'Catching up';
     case 'reconnecting':
-      return 'Reconnecting';
+      return 'Connection lost · Retrying';
     case 'offline':
       return 'Offline';
     default:
       return 'Connecting';
   }
+}
+
+export function formatUpdatedTime(ts: number | null | undefined): string {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 }
 
 export function teamShort(name: string): string {
@@ -75,12 +82,30 @@ export function teamShort(name: string): string {
 export function teamBadgeTone(teamNameOrCode: string): string {
   const key = teamNameOrCode.toLowerCase();
   if (key.includes('blue') || key.includes('mumbai') || key === 'mb') {
-    return 'border-[#38BDF8]/30 bg-[#102736] text-[#7DD3FC]';
+    return 'border-[#0B4EA2]/25 bg-[#0B4EA2] text-white';
   }
   if (key.includes('gold') || key.includes('coastal') || key === 'cg') {
-    return 'border-warn/35 bg-warnbg text-warn';
+    return 'border-[#C89B12]/30 bg-[#E6C44D] text-[#1A1F1C]';
   }
-  return 'border-accent/30 bg-accent/12 text-accent';
+  if (key.includes('pune') || key === 'pf') {
+    return 'border-[#07543D]/25 bg-[#07543D] text-white';
+  }
+  if (key.includes('delhi') || key === 'dr') {
+    return 'border-[#5B3B8C]/25 bg-[#5B3B8C] text-white';
+  }
+  if (key.includes('chennai') || key === 'cw') {
+    return 'border-[#B45309]/25 bg-[#D97706] text-white';
+  }
+  if (key.includes('kolkata') || key === 'kk') {
+    return 'border-[#4C1D95]/25 bg-[#4C1D95] text-white';
+  }
+  if (key.includes('bengaluru') || key === 'bs') {
+    return 'border-[#991B1B]/25 bg-[#B91C1C] text-white';
+  }
+  if (key.includes('hyderabad') || key === 'hc') {
+    return 'border-[#9A3412]/25 bg-[#C2410C] text-white';
+  }
+  return 'border-accent/25 bg-accent text-white';
 }
 
 export interface PredictionBadgeInfo {
@@ -95,7 +120,7 @@ export function predictionStateInfo(p: Pick<Prediction, 'status' | 'points' | 'o
     return {
       label: 'Voided',
       short: 'Voided',
-      className: 'border-line bg-[#16231F] text-muted',
+      className: 'border-line bg-card2 text-muted',
       tone: 'void',
     };
   }
@@ -104,14 +129,14 @@ export function predictionStateInfo(p: Pick<Prediction, 'status' | 'points' | 'o
       return {
         label: 'Locked · In progress',
         short: 'Locked',
-        className: 'border-warn/35 bg-warnbg text-warn',
+        className: 'border-warn/30 bg-warnbg text-warn',
         tone: 'locked',
       };
     }
     return {
       label: 'Submitted',
       short: 'Submitted',
-      className: 'border-accent/35 bg-accent/12 text-accent',
+      className: 'border-sage2 bg-sage text-accent',
       tone: 'submitted',
     };
   }
@@ -119,7 +144,7 @@ export function predictionStateInfo(p: Pick<Prediction, 'status' | 'points' | 'o
     return {
       label: 'Correct (+10)',
       short: 'Correct +10',
-      className: 'border-accent/45 bg-accent/15 text-accent',
+      className: 'border-accent/30 bg-sage text-accent',
       tone: 'correct',
     };
   }
@@ -127,14 +152,14 @@ export function predictionStateInfo(p: Pick<Prediction, 'status' | 'points' | 'o
     return {
       label: 'Partially correct (+3)',
       short: 'Partial +3',
-      className: 'border-warn/40 bg-warnbg text-warn',
+      className: 'border-warn/30 bg-warnbg text-warn',
       tone: 'partial',
     };
   }
   return {
     label: 'Incorrect (0)',
     short: 'Incorrect 0',
-    className: 'border-wicket/35 bg-wicketbg/70 text-[#FFB4B6]',
+    className: 'border-wicket/30 bg-wicketbg text-wicket',
     tone: 'incorrect',
   };
 }

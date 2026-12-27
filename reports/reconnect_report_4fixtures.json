@@ -1,0 +1,137 @@
+{
+  "scenario": "reconnect_replay",
+  "pass": true,
+  "failures": [],
+  "clients": 10,
+  "missed_balls_requested": 4,
+  "missed_balls_observed": 4,
+  "replay_messages": 40,
+  "live_messages_after_replay": 30,
+  "replay_counted_as_live_latency": false,
+  "persisted_seq_coverage": {
+    "from_seq": 9252,
+    "to_seq": 9259,
+    "persisted_rows_in_range": 7
+  },
+  "per_client": [
+    {
+      "client": 0,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 1,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 2,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 3,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 4,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 5,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 6,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 7,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 8,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    },
+    {
+      "client": 9,
+      "dropped_at_seq": 9252,
+      "replay_first": 9253,
+      "replay_last": 9256,
+      "replay_count": 4,
+      "live_first": 9257,
+      "live_count": 3,
+      "gaps": 0,
+      "duplicates": 0
+    }
+  ],
+  "live_latency_ms_after_replay": {
+    "samples": 30,
+    "p50": 0.5,
+    "p95": 8.2,
+    "max": 8.2,
+    "over_1s": 0
+  },
+  "clock_skew_estimate_ms": 1756,
+  "generated_at": "2026-12-27T17:02:53Z"
+}

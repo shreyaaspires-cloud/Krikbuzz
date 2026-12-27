@@ -74,6 +74,9 @@ export interface Snapshot {
   title: string;
   team_a: string;
   team_b: string;
+  team_a_id?: string;
+  team_b_id?: string;
+  format_label?: string;
   status: string;
   score: Score;
   last_seq: number;
@@ -104,12 +107,56 @@ export interface MatchSummary {
   title: string;
   team_a: string;
   team_b: string;
+  team_a_id?: string;
+  team_b_id?: string;
+  format_label?: string;
   status: string;
   score: Score;
   last_seq: number;
   cycle: number;
   innings: number;
+  batting_team?: string;
+  batting_team_name?: string;
+  bowling_team_name?: string;
+  required_rate?: number | null;
+  runs_needed?: number | null;
+  balls_remaining?: number | null;
   predictionTarget: PredictionTarget | null;
+  this_over?: Ball[];
+  last_result?: string | null;
+  last_result_cycle?: number | null;
+}
+
+export interface PublicProfile {
+  user_id: string;
+  name: string;
+  initials: string;
+  rank?: number;
+  points: number;
+  predictions_total: number;
+  predictions_scored: number;
+  predictions_void: number;
+  exact: number;
+  correct: number;
+  accuracy: number;
+  is_demo: boolean;
+  match_id: string;
+  history?: Array<{
+    cycle: number;
+    innings: number;
+    over: number;
+    bucket: Bucket;
+    over_runs: number | null;
+    status: 'pending' | 'scored' | 'void';
+    points: number | null;
+  }>;
+}
+
+export interface DemoLeaderboardResponse {
+  demo: true;
+  label: string;
+  leaderboard: PublicProfile[];
+  entries: PublicProfile[];
 }
 
 export interface ChatMessage {

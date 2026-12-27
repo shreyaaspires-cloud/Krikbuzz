@@ -20,6 +20,7 @@ from .hub import MatchHub
 from .scoring import (
     BALLS_PER_INNINGS,
     BUCKETS,
+    FIXTURE_IDS,
     MATCH_TITLE,
     OVERS_PER_INNINGS,
     PLAYER_NAMES,
@@ -30,6 +31,7 @@ from .scoring import (
     Transitions,
     bucket_for_runs,
     fallback_commentary,
+    fixture_info,
     order_of,
     overs_display,
     play_ball,
@@ -896,11 +898,15 @@ class Game:
             if runs_needed > 0 and balls_remaining > 0:
                 required_rate = round(6 * runs_needed / balls_remaining, 2)
 
+        title, team_a_id, team_b_id = fixture_info(match["id"])
         return {
             "id": match["id"],
-            "title": MATCH_TITLE,
-            "team_a": TEAMS["blue"],
-            "team_b": TEAMS["gold"],
+            "title": title,
+            "team_a": TEAMS[team_a_id],
+            "team_b": TEAMS[team_b_id],
+            "team_a_id": team_a_id,
+            "team_b_id": team_b_id,
+            "format_label": "Simulated T20",
             "status": match["status"],
             "score": score,
             "last_seq": int(match["last_seq"]),
@@ -927,9 +933,11 @@ class Game:
         }
 
     async def list_matches(self, db: AsyncSession) -> list[dict[str, Any]]:
-        rows = (await db.execute(text("SELECT id FROM krikbuzz.matches ORDER BY id"))).mappings().all()
+        rows = (await db.execute(text("SELECT id FROM krikbuzz.matches"))).mappings().all()
+        order_map = {mid: i for i, mid in enumerate(FIXTURE_IDS)}
+        sorted_rows = sorted(rows, key=lambda r: (order_map.get(r["id"], 999), r["id"]))
         out = []
-        for row in rows:
+        for row in sorted_rows:
             snap = await self.get_snapshot(db, row["id"])
             out.append(
                 {
@@ -937,12 +945,24 @@ class Game:
                     "title": snap["title"],
                     "team_a": snap["team_a"],
                     "team_b": snap["team_b"],
+                    "team_a_id": snap["team_a_id"],
+                    "team_b_id": snap["team_b_id"],
+                    "format_label": snap["format_label"],
                     "status": snap["status"],
                     "score": snap["score"],
                     "last_seq": snap["last_seq"],
                     "cycle": snap["cycle"],
                     "innings": snap["innings"],
+                    "batting_team": snap["batting_team"],
+                    "batting_team_name": snap["batting_team_name"],
+                    "bowling_team_name": snap["bowling_team_name"],
+                    "required_rate": snap["required_rate"],
+                    "runs_needed": snap["runs_needed"],
+                    "balls_remaining": snap["balls_remaining"],
                     "predictionTarget": snap["predictionTarget"],
+                    "this_over": snap["this_over"],
+                    "last_result": snap["last_result"],
+                    "last_result_cycle": snap["last_result_cycle"],
                 }
             )
         return out

@@ -10,6 +10,7 @@ export interface HomeLive {
   balls: Ball[];
   status: ConnStatus;
   stale: boolean;
+  lastUpdatedAt: number | null;
   error: string | null;
   retry: () => void;
 }
@@ -26,6 +27,7 @@ export function useHomeLive(matchId: string): HomeLive {
   const [balls, setBalls] = useState<Ball[]>([]);
   const [status, setStatus] = useState<ConnStatus>('connecting');
   const [stale, setStale] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
@@ -52,19 +54,20 @@ export function useHomeLive(matchId: string): HomeLive {
     setStale(false);
     setStatus('connecting');
 
-    function scheduleReconnect(immediate = false) {
+    function scheduleReconnect(immediate = false, reload = false) {
       if (disposedRef.current) return;
       if (timerRef.current) window.clearTimeout(timerRef.current);
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setStatus('offline');
-        return;
-      }
-      setStatus('reconnecting');
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setStatus(offline ? 'offline' : 'reconnecting');
       const attempt = attemptRef.current;
       attemptRef.current = Math.min(attempt + 1, 8);
-      const base = immediate ? 60 : Math.min(10000, 500 * 2 ** attempt);
+      const base = immediate ? 80 : Math.min(10000, 500 * 2 ** attempt);
       const delay = immediate ? base : Math.round(base * (0.8 + Math.random() * 0.4));
-      timerRef.current = window.setTimeout(() => connect(), delay);
+      timerRef.current = window.setTimeout(() => {
+        if (disposedRef.current) return;
+        if (reload || !snapRef.current) void load();
+        else connect();
+      }, delay);
     }
 
     async function refreshSnapshot() {
@@ -183,12 +186,15 @@ export function useHomeLive(matchId: string): HomeLive {
         if (disposedRef.current) return;
         snapRef.current = snap;
         lastSeqRef.current = Math.max(snap.last_seq, recent.last_seq);
+        const now = Date.now();
         setSnapshot(snap);
         setBalls(recent.balls.slice(-40));
+        setLastUpdatedAt(now);
         setError(null);
         setStale(false);
+        attemptRef.current = 0;
         try {
-          localStorage.setItem(CACHE_PREFIX + matchId, JSON.stringify({ snapshot: snap, at: Date.now() }));
+          localStorage.setItem(CACHE_PREFIX + matchId, JSON.stringify({ snapshot: snap, at: now }));
         } catch {
           // ignore
         }
@@ -199,14 +205,14 @@ export function useHomeLive(matchId: string): HomeLive {
           const raw = localStorage.getItem(CACHE_PREFIX + matchId);
           if (raw) {
             const cached = JSON.parse(raw);
-            if (cached?.snapshot) {
+            if (cached?.snapshot && cached.snapshot.id === matchId) {
               snapRef.current = cached.snapshot;
-              lastSeqRef.current = cached.snapshot.last_seq;
+              lastSeqRef.current = Number(cached.snapshot.last_seq) || 0;
               setSnapshot(cached.snapshot);
               setBalls(cached.snapshot.this_over || []);
+              setLastUpdatedAt(typeof cached.at === 'number' ? cached.at : null);
               setStale(true);
-              setStatus(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'reconnecting');
-              scheduleReconnect();
+              scheduleReconnect(false, true);
               return;
             }
           }
@@ -214,6 +220,7 @@ export function useHomeLive(matchId: string): HomeLive {
           // ignore cache errors
         }
         setError(err?.message || 'Could not load the live match.');
+        scheduleReconnect(false, true);
       }
     }
 
@@ -252,7 +259,7 @@ export function useHomeLive(matchId: string): HomeLive {
     setTick((t) => t + 1);
   }, []);
 
-  return { snapshot, balls, status, stale, error, retry };
+  return { snapshot, balls, status, stale, lastUpdatedAt, error, retry };
 }
 
 export interface HighlightsRail {

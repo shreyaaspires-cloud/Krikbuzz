@@ -16,7 +16,7 @@ async def test_rls_and_grants(api, libpq_url):
     assert r.status_code == 200
 
     with psycopg.connect(libpq_url, autocommit=True, connect_timeout=10) as conn:
-        # All 14 tables (12 baseline + push_subscriptions + push_deliveries) have RLS enabled.
+        # All 15 tables (12 baseline + push_subscriptions + push_deliveries + teams) have RLS enabled.
         row = conn.execute(
             "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
             "WHERE n.nspname='krikbuzz' AND c.relkind='r' AND c.relrowsecurity"
@@ -25,7 +25,7 @@ async def test_rls_and_grants(api, libpq_url):
             "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
             "WHERE n.nspname='krikbuzz' AND c.relkind='r'"
         ).fetchone()
-        assert row[0] == total[0] == 14
+        assert row[0] == total[0] == 15
 
         # PUBLIC has no schema or table privileges.
         assert conn.execute("SELECT has_schema_privilege('public','krikbuzz','USAGE')").fetchone()[0] is False

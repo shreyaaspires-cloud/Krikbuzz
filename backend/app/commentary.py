@@ -32,24 +32,36 @@ async def _publish_commentary(match_id: str, updates: list[dict[str, Any]]) -> N
 
 
 async def process_commentary_batch(ai: AIService) -> int:
-    """Process up to BATCH_LIMIT pending balls. Returns number of balls updated."""
+    """Process up to BATCH_LIMIT pending balls from one match (fair oldest-pending round robin)."""
     settings = get_settings()
     max_attempts = settings.ai_commentary_max_attempts
     session_factory = get_session_factory()
     async with session_factory() as db:
+        first_match = (
+            await db.execute(
+                text(
+                    "SELECT match_id FROM krikbuzz.balls "
+                    "WHERE commentary_status='pending' AND commentary_attempts < :max "
+                    "ORDER BY created_at ASC, seq ASC LIMIT 1"
+                ),
+                {"max": max_attempts},
+            )
+        ).scalar()
+        if not first_match:
+            return 0
         rows = (
             await db.execute(
                 text(
                     "SELECT seq, match_id, commentary, event_snapshot, commentary_attempts "
-                    "FROM krikbuzz.balls WHERE commentary_status='pending' AND commentary_attempts < :max "
-                    "ORDER BY seq ASC LIMIT :limit"
+                    "FROM krikbuzz.balls WHERE match_id=:m AND commentary_status='pending' "
+                    "AND commentary_attempts < :max ORDER BY seq ASC LIMIT :limit"
                 ),
-                {"max": max_attempts, "limit": BATCH_LIMIT},
+                {"m": first_match, "max": max_attempts, "limit": BATCH_LIMIT},
             )
         ).mappings().all()
     if not rows:
         return 0
-    match_id = rows[0]["match_id"]
+    match_id = first_match
     items: list[dict[str, Any]] = []
     for r in rows:
         snap = r["event_snapshot"] or {}

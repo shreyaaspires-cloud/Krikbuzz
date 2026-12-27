@@ -1,10 +1,20 @@
-/* Krikbuzz Live service worker: versioned app-shell precache, offline last scorecard and
-   Wicket Web Push display. Never caches chat, tokens, profile, predictions or writes. */
+/* Krikbuzz Live service worker: versioned app-shell precache, offline public snapshots/scorecards
+   with authentic saved-at timestamps, and Web Push display. Never caches tokens, profile, chat,
+   predictions, ask, leaderboard, or admin routes. */
 const PRECACHE = "__KB_PRECACHE__";
 const VERSION = "__KB_VERSION__";
 const SHELL_CACHE = `krikbuzz-shell-${VERSION}`;
-const DATA_CACHE = 'krikbuzz-scorecard-data-v1';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon.svg', '/art/stadium-night.svg'];
+const DATA_CACHE = 'krikbuzz-public-data-v2';
+const SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/icons/icon.svg',
+  '/art/hero-batter.jpg',
+  '/art/recap-celebration.jpg',
+  '/art/recap-gold.jpg',
+];
 const PRECACHE_LIST = Array.isArray(PRECACHE) && PRECACHE.length > 0 ? PRECACHE : SHELL;
 
 self.addEventListener('install', (event) => {
@@ -26,21 +36,31 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k !== DATA_CACHE).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith('krikbuzz-') && k !== SHELL_CACHE && k !== DATA_CACHE)
+            .map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
 
-function isCacheableScorecard(url) {
-  return /^\/api\/matches\/[^/]+\/scorecard$/.test(url.pathname);
+function isCacheablePublicData(pathname) {
+  return (
+    pathname === '/api/matches' ||
+    /^\/api\/matches\/[^/]+$/.test(pathname) ||
+    /^\/api\/matches\/[^/]+\/scorecard$/.test(pathname) ||
+    /^\/api\/matches\/[^/]+\/highlights(\/\d+)?$/.test(pathname)
+  );
 }
 
 function isPrivatePath(pathname) {
   return (
     pathname.startsWith('/api/auth') ||
     pathname === '/api/me' ||
-    pathname === '/api/push/subscribe' ||
-    pathname === '/api/push/unsubscribe' ||
+    pathname.startsWith('/api/push/') ||
     pathname.startsWith('/api/admin') ||
     pathname.includes('/chat') ||
     pathname.includes('/predictions') ||
@@ -50,6 +70,19 @@ function isPrivatePath(pathname) {
   );
 }
 
+async function storeWithTimestamp(cache, req, res) {
+  const clone = res.clone();
+  const body = await clone.arrayBuffer();
+  const headers = new Headers(clone.headers);
+  headers.set('X-KB-Saved-At', new Date().toISOString());
+  const stamped = new Response(body, {
+    status: clone.status,
+    statusText: clone.statusText,
+    headers,
+  });
+  await cache.put(req, stamped);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -57,14 +90,13 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (isPrivatePath(url.pathname)) return;
 
-  // Last public scorecard: network first, fall back to cached copy when offline.
-  if (isCacheableScorecard(url)) {
+  if (isCacheablePublicData(url.pathname)) {
     event.respondWith(
       fetch(req)
-        .then((res) => {
+        .then(async (res) => {
           if (res.ok) {
-            const copy = res.clone();
-            caches.open(DATA_CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined);
+            const cache = await caches.open(DATA_CACHE);
+            await storeWithTimestamp(cache, req, res).catch(() => undefined);
           }
           return res;
         })
@@ -72,31 +104,32 @@ self.addEventListener('fetch', (event) => {
           const cached = await caches.match(req);
           if (cached) {
             const headers = new Headers(cached.headers);
-            headers.set('X-KB-Cached-At', new Date().toISOString());
-            return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+            const savedAt = cached.headers.get('X-KB-Saved-At') || '';
+            if (savedAt) headers.set('X-KB-Cached-At', savedAt);
+            return new Response(cached.body, {
+              status: cached.status,
+              statusText: cached.statusText,
+              headers,
+            });
           }
-          return new Response(JSON.stringify({ detail: { code: 'offline', message: 'Offline and no saved scorecard yet.' } }), {
-            status: 503,
-            headers: { 'Content-Type': 'application/json' },
-          });
+          return new Response(
+            JSON.stringify({ detail: { code: 'offline', message: 'Offline and no saved data yet.' } }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          );
         }),
     );
     return;
   }
 
-  if (url.pathname.startsWith('/api/')) {
-    // Other public reads: network only (no stale API data beyond the scorecard).
-    return;
-  }
+  if (url.pathname.startsWith('/api/')) return;
 
-  // Navigations: network first, fall back to cached app shell for offline deep links.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
-        .then((res) => {
+        .then(async (res) => {
           if (res.ok) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy)).catch(() => undefined);
+            const cache = await caches.open(SHELL_CACHE);
+            await cache.put('/index.html', res.clone()).catch(() => undefined);
           }
           return res;
         })
@@ -105,15 +138,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets (hashed JS/CSS/fonts/art): cache first, then network.
   event.respondWith(
     caches.match(req).then(
       (cached) =>
         cached ||
-        fetch(req).then((res) => {
-          if (res.ok && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/art/') || url.pathname.startsWith('/icons/'))) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined);
+        fetch(req).then(async (res) => {
+          if (
+            res.ok &&
+            (url.pathname.startsWith('/assets/') ||
+              url.pathname.startsWith('/art/') ||
+              url.pathname.startsWith('/icons/'))
+          ) {
+            const cache = await caches.open(SHELL_CACHE);
+            await cache.put(req, res.clone()).catch(() => undefined);
           }
           return res;
         }),
@@ -121,7 +158,6 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Wicket Web Push: shown only when the server sends a real Web Push message.
 self.addEventListener('push', (event) => {
   let data = {};
   try {

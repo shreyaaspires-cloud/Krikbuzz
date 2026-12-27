@@ -260,6 +260,7 @@ interface MatchContextValue {
   status: ConnStatus;
   error: string | null;
   stale: boolean;
+  lastUpdatedAt: number | null;
   refreshSnapshot: () => Promise<void>;
   refreshAux: () => Promise<void>;
   appendChat: (message: ChatMessage) => void;
@@ -273,6 +274,7 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
   const [status, setStatus] = useState<ConnStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   const stateRef = useRef(state);
@@ -280,46 +282,106 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
   const socketRef = useRef<WebSocket | null>(null);
   const attemptRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
+  const heartbeatTimerRef = useRef<number | null>(null);
   const disposedRef = useRef(false);
   const cursorRef = useRef(0);
+  const genRef = useRef(0);
 
   const refreshSnapshot = useCallback(async () => {
+    const gen = genRef.current;
     try {
       const snap = await apiClient.match(matchId);
+      if (disposedRef.current || gen !== genRef.current) return;
       dispatch({ type: 'snapshot', snapshot: snap });
+      const now = Date.now();
+      setLastUpdatedAt(now);
       try {
-        localStorage.setItem(snapshotCacheKey(matchId), JSON.stringify({ snapshot: snap, at: Date.now() }));
+        localStorage.setItem(snapshotCacheKey(matchId), JSON.stringify({ snapshot: snap, at: now }));
       } catch {
         // storage full or unavailable
       }
     } catch {
-      // keep last known state; socket status shows connection health
+      // keep last known state; connection status shows health
     }
   }, [matchId]);
 
   const refreshAux = useCallback(async () => {
+    const gen = genRef.current;
     try {
-      const [lb, summary] = await Promise.all([
+      const [lb, summary, chat] = await Promise.all([
         apiClient.leaderboard(matchId),
         apiClient.summary(matchId),
+        apiClient.chat(matchId).catch(() => null),
       ]);
+      if (disposedRef.current || gen !== genRef.current) return;
       dispatch({ type: 'leaderboard', entries: lb.leaderboard });
       for (const s of [...summary.summaries].reverse()) {
         dispatch({ type: 'innings_summary', summary: s });
+      }
+      if (chat) {
+        for (const m of chat.messages) dispatch({ type: 'chat', message: m });
       }
     } catch {
       // ignore auxiliary refresh failures
     }
   }, [matchId]);
 
-  // Initial load: snapshot + recent + chat + leaderboard + summary, then one WS.
+  // Initial load: coherent snapshot + recent + aux, then one match-scoped WS with retry & heartbeat.
   useEffect(() => {
+    const gen = ++genRef.current;
     disposedRef.current = false;
+    cursorRef.current = 0;
+    attemptRef.current = 0;
     setError(null);
+    setStale(false);
     setStatus('connecting');
-    let localState = initialLiveState;
+
+    function clearTimers() {
+      if (reconnectTimerRef.current) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (heartbeatTimerRef.current) {
+        window.clearTimeout(heartbeatTimerRef.current);
+        heartbeatTimerRef.current = null;
+      }
+    }
+
+    function armHeartbeat(ws: WebSocket) {
+      if (heartbeatTimerRef.current) window.clearTimeout(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = window.setTimeout(() => {
+        if (disposedRef.current || gen !== genRef.current || socketRef.current !== ws) return;
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+        socketRef.current = null;
+        scheduleReconnect();
+      }, 38000);
+    }
+
+    function scheduleReconnect(immediate = false, reloadAfterFailure = false) {
+      if (disposedRef.current || gen !== genRef.current) return;
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setStatus(offline ? 'offline' : 'reconnecting');
+      const attempt = attemptRef.current;
+      attemptRef.current = Math.min(attempt + 1, 8);
+      const base = immediate ? 80 : Math.min(10000, 500 * 2 ** attempt);
+      const delay = immediate ? base : Math.round(base * (0.8 + Math.random() * 0.4));
+      reconnectTimerRef.current = window.setTimeout(() => {
+        if (disposedRef.current || gen !== genRef.current) return;
+        if (reloadAfterFailure || !stateRef.current.loaded) {
+          void load();
+        } else {
+          connect();
+        }
+      }, delay);
+    }
 
     async function load() {
+      if (disposedRef.current || gen !== genRef.current) return;
       try {
         let recent = await apiClient.recent(matchId, 60);
         let snapshot = await apiClient.match(matchId);
@@ -336,82 +398,75 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
           apiClient.leaderboard(matchId).catch(() => ({ leaderboard: [], entries: [] })),
           apiClient.summary(matchId).catch(() => ({ summaries: [] })),
         ]);
-        if (disposedRef.current) return;
-        localState = {
-          ...initialLiveState,
-          snapshot,
-          balls: recent.balls,
-          lastSeq: recent.last_seq,
-          chat: chatRes.messages,
-          leaderboard: lbRes.leaderboard,
-          summaries: sumRes.summaries,
-          loaded: true,
-        };
-        cursorRef.current = Math.max(recent.last_seq, snapshot.last_seq);
+        if (disposedRef.current || gen !== genRef.current) return;
+        const now = Date.now();
+        cursorRef.current = Math.min(recent.last_seq, snapshot.last_seq);
+        if (recent.balls.length > 0) {
+          const maxContig = recent.balls[recent.balls.length - 1].seq;
+          cursorRef.current = Math.max(cursorRef.current, maxContig);
+        }
         dispatch({
           type: 'init',
           snapshot,
           balls: recent.balls,
-          lastSeq: recent.last_seq,
+          lastSeq: cursorRef.current,
           chat: chatRes.messages,
           leaderboard: lbRes.leaderboard,
           summaries: sumRes.summaries,
           cached: false,
         });
+        setLastUpdatedAt(now);
+        setError(null);
+        setStale(false);
+        attemptRef.current = 0;
         try {
-          localStorage.setItem(snapshotCacheKey(matchId), JSON.stringify({ snapshot, at: Date.now() }));
+          localStorage.setItem(snapshotCacheKey(matchId), JSON.stringify({ snapshot, at: now }));
         } catch {
           // ignore
         }
         connect();
       } catch (err: any) {
-        if (disposedRef.current) return;
-        // Fall back to a cached score (clearly marked stale) when offline.
+        if (disposedRef.current || gen !== genRef.current) return;
+        let restored = false;
         try {
           const raw = localStorage.getItem(snapshotCacheKey(matchId));
           if (raw) {
             const cached = JSON.parse(raw);
-            if (cached?.snapshot) {
+            if (cached?.snapshot && cached.snapshot.id === matchId) {
+              const savedAt = typeof cached.at === 'number' ? cached.at : null;
+              cursorRef.current = Number(cached.snapshot.last_seq) || 0;
               dispatch({
                 type: 'init',
                 snapshot: cached.snapshot,
                 balls: cached.snapshot.this_over || [],
-                lastSeq: cached.snapshot.last_seq,
+                lastSeq: cursorRef.current,
                 chat: [],
                 leaderboard: [],
                 summaries: [],
                 cached: true,
               });
+              setLastUpdatedAt(savedAt);
               setStale(true);
-              setStatus(navigator.onLine ? 'reconnecting' : 'offline');
-              return;
+              restored = true;
             }
           }
         } catch {
           // ignore cache errors
         }
-        setError(err?.message || 'Could not load the match. Check your connection.');
+        if (!restored) {
+          setError(err?.message || 'Could not load the match.');
+        }
+        // Always schedule automatic retry — never wait solely for browser online event.
+        scheduleReconnect(false, true);
       }
-    }
-
-    function scheduleReconnect(immediate = false) {
-      if (disposedRef.current) return;
-      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setStatus('offline');
-        return;
-      }
-      setStatus('reconnecting');
-      const attempt = attemptRef.current;
-      attemptRef.current = Math.min(attempt + 1, 8);
-      const base = immediate ? 50 : Math.min(10000, 500 * 2 ** attempt);
-      const delay = immediate ? base : Math.round(base * (0.8 + Math.random() * 0.4));
-      reconnectTimerRef.current = window.setTimeout(() => connect(), delay);
     }
 
     function connect() {
-      if (disposedRef.current) return;
-      if (socketRef.current && (socketRef.current.readyState === WebSocket.OPEN || socketRef.current.readyState === WebSocket.CONNECTING)) {
+      if (disposedRef.current || gen !== genRef.current) return;
+      if (
+        socketRef.current &&
+        (socketRef.current.readyState === WebSocket.OPEN || socketRef.current.readyState === WebSocket.CONNECTING)
+      ) {
         return;
       }
       let ws: WebSocket;
@@ -425,12 +480,14 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
       setStatus((s) => (s === 'offline' ? s : 'connecting'));
 
       ws.onopen = () => {
-        if (disposedRef.current || socketRef.current !== ws) return;
+        if (disposedRef.current || gen !== genRef.current || socketRef.current !== ws) return;
         setStatus('catching_up');
+        armHeartbeat(ws);
       };
 
       ws.onmessage = (event) => {
-        if (disposedRef.current || socketRef.current !== ws) return;
+        if (disposedRef.current || gen !== genRef.current || socketRef.current !== ws) return;
+        armHeartbeat(ws);
         let msg: any;
         try {
           msg = JSON.parse(event.data);
@@ -441,27 +498,28 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
           case 'ball': {
             const ball = msg as Ball;
             const current = stateRef.current;
-            if (ball.seq <= current.lastSeq) return;
-            if (ball.seq > current.lastSeq + 1) {
-              // Gap: reconnect from the last applied seq.
+            if (ball.seq <= cursorRef.current) return;
+            if (ball.seq > cursorRef.current + 1) {
               try {
                 ws.close();
               } catch {
                 // ignore
               }
+              socketRef.current = null;
               scheduleReconnect(true);
               return;
             }
             dispatch({ type: 'ball', ball });
-            cursorRef.current = Math.max(cursorRef.current, ball.seq);
+            cursorRef.current = ball.seq;
+            setLastUpdatedAt(Date.now());
             const snap = current.snapshot;
             const overEnded = ball.is_legal && ball.ball === 6;
             const inningsChanged = !!snap && (ball.cycle !== snap.cycle || ball.innings !== snap.innings);
             if (ball.wicket || overEnded || inningsChanged) {
-              window.setTimeout(() => void refreshSnapshot(), 30);
+              window.setTimeout(() => void refreshSnapshot(), 40);
             }
             if (inningsChanged) {
-              window.setTimeout(() => void refreshAux(), 60);
+              window.setTimeout(() => void refreshAux(), 80);
             }
             break;
           }
@@ -514,14 +572,18 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
             if ((msg.phrased_by || 'facts') !== 'ai') void refreshAux();
             break;
           case 'replay_complete': {
+            const head = Number(msg.lastSeq) || 0;
+            if (head > 0 && cursorRef.current < head) {
+              // Local cursor is still behind watermark: reload coherent baseline instead of claiming live.
+              void load();
+              return;
+            }
             attemptRef.current = 0;
             setStatus('live');
             setStale(false);
-            const head = Number(msg.lastSeq) || 0;
-            const snap = stateRef.current.snapshot;
-            if (!snap || head > snap.last_seq) {
-              void refreshSnapshot();
-            }
+            setLastUpdatedAt((prev) => prev ?? Date.now());
+            void refreshSnapshot();
+            void refreshAux();
             break;
           }
           case 'ping':
@@ -531,11 +593,11 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
       };
 
       ws.onclose = () => {
-        if (disposedRef.current || socketRef.current !== ws) return;
+        if (disposedRef.current || gen !== genRef.current || socketRef.current !== ws) return;
         socketRef.current = null;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          setStatus('offline');
-          return;
+        if (heartbeatTimerRef.current) {
+          window.clearTimeout(heartbeatTimerRef.current);
+          heartbeatTimerRef.current = null;
         }
         scheduleReconnect();
       };
@@ -547,25 +609,40 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
     void load();
 
     const handleOnline = () => {
+      if (disposedRef.current || gen !== genRef.current) return;
+      attemptRef.current = 0;
+      clearTimers();
       setStatus('reconnecting');
-      if (!socketRef.current) {
-        if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
-        attemptRef.current = 0;
-        connect();
+      if (!stateRef.current.loaded || stale) {
+        void load();
+      } else {
+        void refreshSnapshot();
+        if (!socketRef.current) connect();
       }
-      void refreshSnapshot();
     };
     const handleOffline = () => {
+      if (disposedRef.current || gen !== genRef.current) return;
       setStatus('offline');
+    };
+    const handleVisibility = () => {
+      if (disposedRef.current || gen !== genRef.current) return;
+      if (document.visibilityState === 'visible' && (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN)) {
+        attemptRef.current = 0;
+        clearTimers();
+        if (!stateRef.current.loaded) void load();
+        else connect();
+      }
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       disposedRef.current = true;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearTimers();
       if (socketRef.current) {
         const ws = socketRef.current;
         socketRef.current = null;
@@ -596,12 +673,13 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
       status,
       error,
       stale,
+      lastUpdatedAt,
       refreshSnapshot,
       refreshAux,
       appendChat,
       retry,
     }),
-    [matchId, state, status, error, stale, refreshSnapshot, refreshAux, appendChat, retry],
+    [matchId, state, status, error, stale, lastUpdatedAt, refreshSnapshot, refreshAux, appendChat, retry],
   );
 
   return <MatchContext.Provider value={value}>{children}</MatchContext.Provider>;

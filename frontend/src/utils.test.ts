@@ -38,7 +38,7 @@ describe('helpers', () => {
     expect(overBallName(1, 0)).toBe('0.0');
   });
   it('describes statuses and times', () => {
-    expect(statusText('live')).toBe('Live');
+    expect(statusText('live')).toBe('LIVE');
     expect(statusText('offline')).toBe('Offline');
     expect(formatTime('not-a-date')).toBe('');
     expect(formatTime('2026-12-25T10:15:00Z')).not.toBe('');

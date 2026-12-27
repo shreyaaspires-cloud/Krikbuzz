@@ -30,6 +30,9 @@ function swPrecache() {
         '/favicon.svg',
         '/icons/icon.svg',
         '/art/stadium-night.svg',
+        '/art/hero-batter.jpg',
+        '/art/recap-celebration.jpg',
+        '/art/recap-gold.jpg',
         ...assets,
       ];
       const version = createHash('sha256').update(JSON.stringify(precache)).digest('hex').slice(0, 12);
