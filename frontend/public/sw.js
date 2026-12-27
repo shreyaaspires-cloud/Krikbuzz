@@ -1,6 +1,6 @@
 /* Krikbuzz Live service worker: cached app shell + last scorecard.
    Never caches API auth, profile, predictions, chat or tokens. */
-const SHELL_CACHE = 'krikbuzz-shell-v1';
+const SHELL_CACHE = 'krikbuzz-shell-v2';
 const DATA_CACHE = 'krikbuzz-scorecard-v1';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/icons/icon.svg'];
 

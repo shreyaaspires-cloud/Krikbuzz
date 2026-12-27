@@ -155,13 +155,14 @@ describe('mergeSnapshot', () => {
 });
 
 describe('liveReducer', () => {
-  it('dedupes chat by id and tracks presence and online count', () => {
+  it('dedupes chat by id, merges late user_id, and tracks presence', () => {
     let state = liveReducer(initialLiveState, { type: 'presence', count: 7 });
     expect(state.online).toBe(7);
-    const message = { id: 'm1', name: 'Asha', text: 'Hello', at: new Date().toISOString() };
-    state = liveReducer(state, { type: 'chat', message });
-    state = liveReducer(state, { type: 'chat', message });
+    const wsMsg = { id: 'm1', name: 'Asha', text: 'Hello', at: new Date().toISOString() };
+    state = liveReducer(state, { type: 'chat', message: wsMsg });
+    state = liveReducer(state, { type: 'chat', message: { ...wsMsg, user_id: 'u-1' } });
     expect(state.chat).toHaveLength(1);
+    expect(state.chat[0].user_id).toBe('u-1');
   });
 
   it('applies match_state updates to the snapshot target', () => {

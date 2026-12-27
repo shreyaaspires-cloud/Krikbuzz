@@ -76,18 +76,20 @@ export default function ProfilePage() {
   if (!user) {
     return (
       <PageShell>
-        <h1 className="text-2xl font-extrabold tracking-tight">Profile</h1>
-        <div className="card mt-4 p-6 text-center">
-          <p className="text-sm text-muted">Log in to see your points, accuracy and prediction history.</p>
-          <div className="mt-4 flex justify-center gap-2">
-            <Link to="/login?next=%2Fprofile" className="btn-primary">
-              Log in
-            </Link>
-            <Link to="/signup?next=%2Fprofile" className="btn-ghost">
-              Create account
-            </Link>
+        <section>
+          <h1 className="text-2xl font-extrabold tracking-tight text-fg">Profile</h1>
+          <div className="card mt-4 p-6 text-center">
+            <p className="text-sm text-muted">Log in to view your points, accuracy and prediction history.</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Link to="/login?next=%2Fprofile" className="btn-primary">
+                Log in
+              </Link>
+              <Link to="/signup?next=%2Fprofile" className="btn-ghost">
+                Create account
+              </Link>
+            </div>
           </div>
-        </div>
+        </section>
       </PageShell>
     );
   }
@@ -96,56 +98,75 @@ export default function ProfilePage() {
 
   return (
     <PageShell>
-      <section className="card p-5">
+      <section className="card p-5" aria-label="Account summary">
         <div className="flex items-center gap-4">
-          <Avatar name={user.name} size="lg" />
+          <Avatar name={user.name} size="lg" highlight />
           <div className="min-w-0">
-            <h1 className="truncate text-xl font-extrabold tracking-tight">{user.name}</h1>
+            <h1 className="truncate text-xl font-extrabold tracking-tight text-fg">{user.name}</h1>
             <p className="truncate text-sm text-muted">{user.email}</p>
-            <span className="mt-1 inline-block rounded-full border border-line bg-card2 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+            <span className="mt-1.5 inline-flex rounded-full border border-line bg-card2 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
               {user.role === 'admin' ? 'Admin' : 'Fan'}
             </span>
           </div>
         </div>
+
         {error && (
           <div className="mt-4">
             <ErrorState message={error} onRetry={() => void load()} />
           </div>
         )}
+
         {!profile && !error && loading && (
-          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4" role="status" aria-label="Loading stats">
+          <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="status" aria-label="Loading profile stats">
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-20 w-full" />
             ))}
           </div>
         )}
+
         {stats && (
-          <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {[
-              { label: 'Total points', value: stats.points },
-              { label: 'Predictions', value: stats.predictions_total },
-              { label: 'Accuracy', value: `${stats.accuracy}%` },
-              { label: 'Exact hits', value: stats.exact },
-            ].map((item) => (
-              <div key={item.label} className="rounded-xl border border-line bg-card2 px-3 py-3">
-                <p className="text-[11px] text-muted">{item.label}</p>
-                <p className="mt-1 text-xl font-bold tnum">{item.value}</p>
+          <>
+            <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-xl border border-accent/25 bg-accent/10 px-3 py-3">
+                <p className="text-[11px] font-medium text-muted">Total points</p>
+                <p className="mt-1 text-2xl font-extrabold text-accent tnum">{stats.points}</p>
               </div>
-            ))}
-          </div>
-        )}
-        {stats && (
-          <p className="mt-2 text-[11px] text-muted">
-            Accuracy = share of scored predictions that earned points (exact +10 or adjacent +3). Void overs are excluded.
-          </p>
+              <div className="rounded-xl border border-line bg-card2 px-3 py-3">
+                <p className="text-[11px] font-medium text-muted">Predictions</p>
+                <p className="mt-1 text-2xl font-extrabold text-fg tnum">{stats.predictions_total}</p>
+              </div>
+              <div className="rounded-xl border border-line bg-card2 px-3 py-3">
+                <p className="text-[11px] font-medium text-muted">Accuracy</p>
+                <p className="mt-1 text-2xl font-extrabold text-fg tnum">
+                  {stats.predictions_scored > 0 ? `${stats.accuracy}%` : '—'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-card2 px-3 py-3">
+                <p className="text-[11px] font-medium text-muted">Exact hits</p>
+                <p className="mt-1 text-2xl font-extrabold text-fg tnum">{stats.exact}</p>
+              </div>
+            </div>
+
+            <p className="mt-2.5 text-[11px] leading-relaxed text-muted tnum">
+              {stats.predictions_scored} scored · {stats.predictions_pending} pending · {stats.predictions_void} voided.
+              {' '}Accuracy is the share of scored predictions earning points (exact +10 or adjacent +3); voided overs are excluded.
+            </p>
+          </>
         )}
       </section>
 
-      <section className="card mt-4 p-4">
-        <h2 className="text-sm font-bold">Prediction history</h2>
+      <section className="card mt-4 p-4 sm:p-5" aria-label="Prediction history">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-fg">Prediction history</h2>
+          <Link to="/match/demo?tab=predict" className="text-xs font-semibold text-accent hover:underline">
+            Predict next over
+          </Link>
+        </div>
         <div className="mt-2">
           {profile ? (
             <PredictionHistoryList history={profile.history} />
+          ) : error ? (
+            <p className="py-4 text-center text-xs text-muted">Retry above to load your history.</p>
           ) : (
             <div className="space-y-2" aria-hidden="true">
               <Skeleton className="h-12 w-full" />
@@ -157,13 +178,17 @@ export default function ProfilePage() {
 
       {user.role === 'admin' && (
         <p className="mt-3 text-center text-xs text-muted">
-          Admin account: open the live match to use the “Simulate ball” control.
+          Admin account: open the{' '}
+          <Link to="/match/demo" className="font-semibold text-accent hover:underline">
+            live match
+          </Link>{' '}
+          to use the Simulate ball control.
         </p>
       )}
 
       <button
         type="button"
-        className="btn-ghost mt-4 w-full"
+        className="btn-danger-ghost mt-4 w-full"
         onClick={() => {
           logout();
           navigate('/');

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { BUCKETS, chipFor, formatTime, initials, overBallName, statusText } from './utils';
+import {
+  BUCKETS,
+  chipFor,
+  formatTime,
+  initials,
+  overBallName,
+  predictionStateInfo,
+  statusText,
+  teamBadgeTone,
+} from './utils';
 
 describe('chipFor', () => {
   it('maps outcomes to chips in priority order', () => {
@@ -33,5 +42,16 @@ describe('helpers', () => {
     expect(statusText('offline')).toBe('Offline');
     expect(formatTime('not-a-date')).toBe('');
     expect(formatTime('2026-12-25T10:15:00Z')).not.toBe('');
+  });
+  it('maps prediction states cleanly', () => {
+    expect(predictionStateInfo({ status: 'pending', points: null, over_state: 'open' }).tone).toBe('submitted');
+    expect(predictionStateInfo({ status: 'pending', points: null, over_state: 'started' }).tone).toBe('locked');
+    expect(predictionStateInfo({ status: 'scored', points: 10, over_state: 'completed' }).tone).toBe('correct');
+    expect(predictionStateInfo({ status: 'scored', points: 3, over_state: 'completed' }).tone).toBe('partial');
+    expect(predictionStateInfo({ status: 'scored', points: 0, over_state: 'completed' }).tone).toBe('incorrect');
+    expect(predictionStateInfo({ status: 'void', points: null, over_state: 'void' }).tone).toBe('void');
+  });
+  it('assigns distinct monogram tones for both teams', () => {
+    expect(teamBadgeTone('Mumbai Blues')).not.toBe(teamBadgeTone('Coastal Gold'));
   });
 });
