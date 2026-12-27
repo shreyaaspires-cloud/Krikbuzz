@@ -972,8 +972,8 @@ function MatchScreen() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
-          <div className="lg:sticky lg:top-16 lg:z-20 lg:pb-2">
-            <ScoreStrip snapshot={snapshot} live={status === 'live'} />
+          <div className="sticky top-14 z-20 bg-bg/95 pt-1 pb-2 backdrop-blur-sm lg:top-16">
+            <ScoreStrip snapshot={snapshot} status={status} />
           </div>
 
           <div className="mt-3 overflow-hidden rounded-xl border border-line bg-card" role="tablist" aria-label="Match sections">

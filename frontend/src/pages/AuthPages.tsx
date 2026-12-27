@@ -79,10 +79,10 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] px-4 py-6">
+    <div className="min-h-[100dvh] bg-bg px-4 py-8">
       <div className="mx-auto w-full max-w-md">
         <Logo />
-        <div className="card mt-6 p-5">
+        <div className="card mt-6 p-5 sm:p-6">
           <h1 className="text-xl font-bold">Welcome back</h1>
           <p className="mt-1 text-sm text-muted">Log in to predict, chat and ask the match.</p>
           <form className="mt-4 space-y-3" onSubmit={submit} noValidate>
@@ -165,10 +165,10 @@ export function SignupPage() {
   }
 
   return (
-    <div className="min-h-[100dvh] px-4 py-6">
+    <div className="min-h-[100dvh] bg-bg px-4 py-8">
       <div className="mx-auto w-full max-w-md">
         <Logo />
-        <div className="card mt-6 p-5">
+        <div className="card mt-6 p-5 sm:p-6">
           <h1 className="text-xl font-bold">Create your free account</h1>
           <p className="mt-1 text-sm text-muted">Predict overs, join the chat and ask the match. Free points only.</p>
           <form className="mt-4 space-y-3" onSubmit={submit} noValidate>

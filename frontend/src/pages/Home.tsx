@@ -1,48 +1,76 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../api';
-import { EmptyState, ErrorState, LiveBadge, PageShell, Skeleton, TopBar, BottomNav } from '../components';
+import {
+  BottomNav,
+  EmptyState,
+  ErrorState,
+  LiveBadge,
+  PageShell,
+  Skeleton,
+  TeamBadge,
+  TopBar,
+} from '../components';
 import type { MatchSummary } from '../types';
 
 function MatchCard({ match }: { match: MatchSummary }) {
   const s = match.score;
+  const status = match.status === 'live' ? 'live' : 'offline';
   return (
-    <article className="card relative overflow-hidden">
-      <div className="absolute -right-14 -top-14 h-44 w-44 rounded-full bg-accent/10 blur-2xl" aria-hidden="true" />
-      <div className="relative p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-muted">
-            <span className="rounded-md bg-accent/15 px-2 py-1 font-bold uppercase tracking-wide text-accent">Live</span>
-            <span>Cycle {match.cycle} · Innings {match.innings}</span>
-          </div>
-          <LiveBadge status="live" />
+    <article className="card overflow-hidden">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <span className="truncate font-semibold text-fg/90">Cycle {match.cycle}</span>
+          <span aria-hidden="true">·</span>
+          <span className="shrink-0">Innings {match.innings}</span>
         </div>
-        <h2 className="mt-3 text-lg font-bold tracking-tight">{match.title}</h2>
-        <div className="mt-3 flex items-end justify-between gap-3">
-          <div>
-            <p className="text-xs text-muted">Score</p>
-            <p className="mt-0.5 text-4xl font-extrabold tracking-tight tnum">
-              {s.runs}/{s.wickets}
-            </p>
-            <p className="mt-1 text-xs text-muted tnum">({s.overs} overs) · CRR {s.run_rate.toFixed(2)}</p>
+        <LiveBadge status={status} />
+      </div>
+
+      <div className="p-4 sm:p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <TeamBadge name={match.team_a} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-fg sm:text-base">{match.team_a}</p>
+              <p className="text-[11px] text-muted">vs {match.team_b}</p>
+            </div>
           </div>
-          <div className="text-right text-xs text-muted">
+          <TeamBadge name={match.team_b} />
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-t border-line/70 pt-4">
+          <div>
+            <p className="section-label">Current score</p>
+            <p className="mt-1 flex items-baseline gap-2" aria-live="polite">
+              <span className="score-display text-[40px] sm:text-5xl">
+                {s.runs}/{s.wickets}
+              </span>
+              <span className="text-sm font-medium text-muted tnum">({s.overs} ov)</span>
+            </p>
+          </div>
+          <div className="flex gap-4 text-right sm:gap-5">
+            <div>
+              <p className="section-label">CRR</p>
+              <p className="mt-1 text-lg font-extrabold text-fg tnum">{s.run_rate.toFixed(2)}</p>
+            </div>
             {s.target !== null ? (
-              <>
-                <p>
-                  Target <span className="font-semibold text-fg tnum">{s.target}</span>
-                </p>
-                <p className="mt-1">Second innings in progress</p>
-              </>
+              <div className="border-l border-line pl-4 sm:pl-5">
+                <p className="section-label">Target</p>
+                <p className="mt-1 text-lg font-extrabold text-accent tnum">{s.target}</p>
+              </div>
             ) : (
-              <>
-                <p>First innings</p>
-                <p className="mt-1">Next target: over {match.predictionTarget?.over ?? '—'}</p>
-              </>
+              <div className="border-l border-line pl-4 sm:pl-5">
+                <p className="section-label">Open</p>
+                <p className="mt-1 text-lg font-extrabold text-fg tnum">
+                  {match.predictionTarget ? `Ov ${match.predictionTarget.over}` : '—'}
+                </p>
+              </div>
             )}
           </div>
         </div>
-        <Link to={`/match/${match.id}`} className="btn-primary mt-4 w-full">
+
+        <Link to={`/match/${match.id}`} className="btn-primary mt-5 w-full">
           Watch Live
           <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
             <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
@@ -57,20 +85,20 @@ export function QuickLinks({ matchId }: { matchId: string }) {
   const items = [
     {
       to: `/match/${matchId}?tab=predict`,
-      title: 'Predict next over',
-      hint: 'Free points, no entry fee',
+      title: 'Predict the next over',
+      hint: '0–5, 6–10 or 11+ runs',
       icon: (
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" strokeLinecap="round" />
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d="M4 19V11M10 19V5M16 19v-7M22 19H2" strokeLinecap="round" />
         </svg>
       ),
     },
     {
       to: `/match/${matchId}?tab=chat`,
       title: 'Fan Chat',
-      hint: 'Talk with other fans',
+      hint: 'Moderated live room',
       icon: (
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="M4 6h16v10H9l-5 4V6z" strokeLinejoin="round" />
         </svg>
       ),
@@ -78,21 +106,29 @@ export function QuickLinks({ matchId }: { matchId: string }) {
     {
       to: '/leaderboard',
       title: 'Leaderboard',
-      hint: 'Top predictors',
+      hint: 'Top fan predictors',
       icon: (
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M7 4h10v5a5 5 0 0 1-10 0V4ZM12 14v4M8.5 20h7" strokeLinecap="round" strokeLinejoin="round" />
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <path d="M4 20h16M7 20v-7M12 20V6M17 20v-10" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       ),
     },
   ];
   return (
-    <div className="mt-3 grid grid-cols-3 gap-2">
+    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2.5">
       {items.map((item) => (
-        <Link key={item.title} to={item.to} className="card flex min-h-[92px] flex-col items-start gap-1 p-3 transition-colors hover:border-accent/40">
-          <span className="text-accent">{item.icon}</span>
-          <span className="text-xs font-semibold leading-tight">{item.title}</span>
-          <span className="text-[10px] leading-tight text-muted">{item.hint}</span>
+        <Link
+          key={item.title}
+          to={item.to}
+          className="card flex min-h-[60px] items-center gap-3 px-3.5 py-3 transition-colors hover:border-line2 hover:bg-elevated sm:min-h-[96px] sm:flex-col sm:items-start sm:justify-between sm:p-4"
+        >
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-accent/20 bg-accent/10 text-accent">
+            {item.icon}
+          </span>
+          <div className="min-w-0">
+            <span className="block truncate text-sm font-semibold leading-tight text-fg">{item.title}</span>
+            <span className="mt-0.5 block truncate text-xs text-muted">{item.hint}</span>
+          </div>
         </Link>
       ))}
     </div>
@@ -124,25 +160,27 @@ export default function HomePage() {
   const demo = matches?.find((m) => m.id === 'demo') ?? matches?.[0];
 
   return (
-    <div className="min-h-[100dvh]">
+    <div className="min-h-[100dvh] bg-bg">
       <TopBar />
-      <main className="mx-auto w-full max-w-2xl px-4 pb-28 pt-5 lg:max-w-6xl lg:pb-10">
-        <section className="mb-4">
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Live cricket, right now.</h1>
+      <main className="mx-auto w-full max-w-3xl px-3.5 pb-24 pt-5 sm:px-4 lg:pb-12 lg:pt-8">
+        <section className="mb-4 sm:mb-5">
+          <h1 className="text-[26px] font-extrabold leading-tight tracking-[-0.025em] text-fg sm:text-4xl">
+            Live cricket, right now.
+          </h1>
           <p className="mt-1.5 text-sm text-muted">
-            Follow every ball, predict the next over, chat with fans and ask the match.
+            Ball-by-ball updates, next-over predictions, fan chat and match insights.
           </p>
         </section>
 
         {error && !matches && <ErrorState message={error} onRetry={() => void load()} />}
 
         {!matches && !error && (
-          <div className="space-y-3" role="status" aria-label="Loading matches">
-            <Skeleton className="h-56 w-full" />
-            <div className="grid grid-cols-3 gap-2">
-              <Skeleton className="h-24" />
-              <Skeleton className="h-24" />
-              <Skeleton className="h-24" />
+          <div className="space-y-3" role="status" aria-label="Loading live match">
+            <Skeleton className="h-60 w-full" />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Skeleton className="h-16 sm:h-24" />
+              <Skeleton className="h-16 sm:h-24" />
+              <Skeleton className="h-16 sm:h-24" />
             </div>
           </div>
         )}
@@ -153,9 +191,9 @@ export default function HomePage() {
           <>
             <MatchCard match={demo} />
             <QuickLinks matchId={demo.id} />
-            <p className="mt-4 text-center text-[11px] text-muted">
-              Free points only. No money, wagering or prizes. Predictions, chat and Ask need a free account.
-            </p>
+            <footer className="mt-6 border-t border-line/60 pt-4 text-center text-[11px] leading-relaxed text-muted">
+              Free points only — no wagering, entry fees or cash prizes. Fictional teams and live demo data.
+            </footer>
           </>
         )}
       </main>

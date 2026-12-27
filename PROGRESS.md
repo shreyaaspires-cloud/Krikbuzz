@@ -18,7 +18,18 @@
 - Added Inter Variable score/display hierarchy utilities (`.score-display`, `.section-label`, `.tnum`), restrained dark scrollbars, `.btn-ai`, `.btn-danger-ghost`, `.bucket-card` selection states, `.no-scrollbar`, and reduced-motion-safe animations (`chip-in`, `fade-up`, `dot-bounce`).
 - Added `teamBadgeTone()` and `predictionStateInfo()` helpers in `frontend/src/utils.ts` for consistent team monograms and Open/Submitted/Locked/Correct/Partial/Incorrect/Voided badges.
 - **Verification**: `npm run build` (`tsc --noEmit && vite build`) succeeded cleanly (`index-DwH_rfX0.css` 30.09 kB, `index-YNgyD3kz.js` 236.01 kB).
-## Phase 3 — Home & Responsive Navigation (Pending)
+## Phase 3 — Home & Responsive Navigation (Completed)
+- Upgraded `frontend/src/components.tsx`:
+  - Crisp `Logo` and `TopBar` with desktop navigation (`Home`, `Match`, `Leaderboard`, `Profile`), active `aria-current="page"`, and zero dead controls.
+  - Upgraded mobile `BottomNav` to 4 accessible 48px targets: `Home`, `Match`, `Leaderboard`, `Profile`, with safe-area padding.
+  - Added `TeamBadge` fictional monograms (`MB` / `CG` — no fake flags).
+  - Upgraded `ScoreStrip` to sticky compact layout (`sticky top-14 lg:top-16`), passing real connection `status`, `CRR`, `RRR`/target in second innings, `aria-live="polite"`, and Free Hit badge.
+  - Upgraded `BallFeedItem` with restrained boundary/wicket left-accent highlights, score column on desktop, and strict `AI` badge only for genuine `commentary_status === 'ai'`.
+  - Upgraded `LeaderboardList` with subtle top-3 rank circle styling (no excessive trophy graphics) and clear current-user highlight.
+  - Upgraded `Sheet` to flex-column `dvh`-aware layout with fixed header and scrollable body for proper mobile keyboard UX.
+- Redesigned `frontend/src/pages/Home.tsx`: removed duplicate live badge and blur blob; clean hero heading `"Live cricket, right now."`, prominent single live match card with Watch Live CTA, 3 responsive feature cards (`Predict the next over`, `Fan Chat`, `Leaderboard`), and concise free-points footer.
+- Aligned `frontend/src/pages/AuthPages.tsx` spacing and container tokens.
+- **Verification**: `npm run build` succeeded cleanly (`index-BDla7xVt.css` 34.80 kB, `index-DKy5Q-XO.js` 241.73 kB).
 ## Phase 4 — Live Match Centre (Pending)
 ## Phase 5 — Predictions & Leaderboard (Pending)
 ## Phase 6 — Chat & Ask Assistant (Pending)
