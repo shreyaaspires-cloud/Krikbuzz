@@ -183,3 +183,22 @@ Rebuild frontend after UI edits:
 cd frontend
 npm run build
 ```
+
+## Phase 10 — Match Recap Cross-Fixture Leak & Voice Input Fix
+- **Root cause #1 (`Match 36` recap unavailable)**:
+  - Server logs (`task-475.log`) recorded repeated `GET /api/matches/bengaluru-hyderabad/highlights/36 404 Not Found`.
+  - `useHighlightsRail` in `frontend/src/homeLive.ts` merged incoming `res.items` with previous `items` without resetting on `matchId` change or cancelling stale requests, causing `demo`'s completed `Match 36` recap to leak into `pune-delhi`, `chennai-kolkata`, and `bengaluru-hyderabad` rails and generate invalid URLs (`/match/bengaluru-hyderabad/highlights/36`).
+- **Root cause #2 (voice chat / voice input unavailable)**:
+  - The Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) microphone control had been omitted from `AskSheet` during the warm editorial rewrite (`8b708d2`), and `ChatPanel` did not include a voice composer button.
+- **Fixes applied**:
+  - `frontend/src/homeLive.ts`: Scoped `useHighlightsRail` state to `{ matchId, items, ... }`, synchronously resetting on fixture switch, invalidating stale in-flight requests via `reqSeqRef`, suppressing previous-match items even for one render frame, and eliminating redundant initial/hydrate highlight fetches.
+  - `frontend/src/pages/Home.tsx`: Ensured `activeSnap` matches `selectedId` before computing `railRefreshKey`, and added an honest retry card when the highlights rail fails to load.
+  - `frontend/src/pages/HighlightRecap.tsx`: Used `.endsWith('.0') ? inn.overs.slice(0, -2) : inn.overs` and matched winning-team photo selection consistently (`gold`/`royals`/`waves`).
+  - `frontend/src/pages/Match.tsx`: Extracted reusable `useVoiceInput` hook (`en-IN`, review-before-send transcript insertion respecting `maxLength`, clean error messages for permission denial/no-speech/missing mic/network/insecure context/unsupported browser, automatic stop on close/disable/offline/unmount/clear) and added matching 44px mic buttons in **both** `ChatPanel` and `AskSheet` (plus restored `Clear` and keyboard hint in `AskSheet`).
+- **Verification**:
+  - Live API across all 4 fixtures: `demo/highlights/36` → 200 (`Mumbai Blues won by 6 wickets`), `pune-delhi/highlights/1` → 200 (`Delhi Royals won by 7 wickets`), `chennai-kolkata/highlights/1` → 200 (`Kolkata Knights won by 4 wickets`), `bengaluru-hyderabad/highlights/1` → 200 (`Hyderabad Comets won by 4 wickets`), `bengaluru-hyderabad/highlights/36` → 404 (`highlight_not_found`, as expected).
+  - `cd frontend; npm run build`: **PASS** (`index-DIcC6oZw.css` 41.88 kB, `index-DTDyS10a.js` 279.88 kB, `[sw-precache] 18 entries, version 29d7076aa8cb`).
+  - `cd frontend; npm test`: **19/19 passed** (`src/utils.test.ts` 7, `src/realtime.test.ts` 12; same non-fatal sandbox EPERM probing `C:\Users\ruchi\package.json`).
+- **Still blocked**:
+  - Real LLM moderation/commentary requires an AI provider in `.env` (`GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_BASE_URL`, or running Ollama with `OLLAMA_MODEL`).
+  - Automated screenshot/browser speech-recognition verification remains unavailable locally (no Chrome remote debugging or Playwright).

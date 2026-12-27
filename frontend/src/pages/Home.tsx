@@ -95,7 +95,7 @@ export default function HomePage() {
 
   // Live WebSocket feed for the currently selected fixture (zero polling when healthy).
   const live = useHomeLive(selectedId);
-  const activeSnap = live.snapshot;
+  const activeSnap = live.snapshot?.id === selectedId ? live.snapshot : null;
   const activeMatchSummary = matches.find((m) => m.id === selectedId) ?? matches[0];
   const score = activeSnap?.score ?? activeMatchSummary?.score;
   const title = activeSnap?.title ?? activeMatchSummary?.title ?? 'Mumbai Blues vs Coastal Gold';
@@ -103,7 +103,8 @@ export default function HomePage() {
   const currentCycle = activeSnap?.cycle ?? activeMatchSummary?.cycle ?? 1;
   const currentInnings = activeSnap?.innings ?? activeMatchSummary?.innings ?? 1;
 
-  const rail = useHighlightsRail(selectedId, activeSnap?.last_result_cycle ?? currentCycle, live.status);
+  const railRefreshKey = activeSnap ? (activeSnap.last_result_cycle ?? activeSnap.cycle) : undefined;
+  const rail = useHighlightsRail(selectedId, railRefreshKey, live.status);
   const lastOverBalls = useMemo(() => {
     if (live.balls.length > 0) {
       const computed = lastCompletedOverBalls(live.balls, currentCycle, currentInnings);
@@ -293,6 +294,17 @@ export default function HomePage() {
                   <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-3">
                     <Skeleton className="aspect-[16/10] w-full rounded-xl" />
                     <Skeleton className="aspect-[16/10] w-full rounded-xl" />
+                  </div>
+                ) : rail.error && rail.items.length === 0 ? (
+                  <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl border border-line bg-card p-4 text-sm text-muted">
+                    <span>{rail.error}</span>
+                    <button
+                      type="button"
+                      onClick={rail.retry}
+                      className="shrink-0 text-xs font-semibold text-accent underline"
+                    >
+                      Retry
+                    </button>
                   </div>
                 ) : rail.items.length === 0 ? (
                   <p className="mt-2.5 rounded-2xl border border-line bg-card p-4 text-sm text-muted">

@@ -272,69 +272,146 @@ export interface HighlightsRail {
   retry: () => void;
 }
 
-/** Completed-match archive rail: deduped by cycle, refreshed on completion and reconnect. */
+/**
+ * Completed-match archive rail: strictly scoped to matchId, reset synchronously on fixture
+ * switch, deduped by cycle within the same fixture, and guarded against stale async responses.
+ */
 export function useHighlightsRail(
   matchId: string,
   refreshKey: number | string | undefined,
   liveStatus: ConnStatus,
 ): HighlightsRail {
-  const [items, setItems] = useState<HighlightItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const wasLiveRef = useRef(liveStatus === 'live');
+  const [state, setState] = useState<{
+    matchId: string;
+    items: HighlightItem[];
+    nextCursor: number | null;
+    loading: boolean;
+    error: string | null;
+  }>({
+    matchId,
+    items: [],
+    nextCursor: null,
+    loading: true,
+    error: null,
+  });
 
-  const loadFirst = useCallback(async () => {
+  const reqSeqRef = useRef(0);
+  const wasLiveRef = useRef(liveStatus === 'live');
+  const hadLiveOnceRef = useRef(false);
+  const prevRefreshRef = useRef<{ matchId: string; key: number | string | undefined }>({
+    matchId,
+    key: refreshKey,
+  });
+
+  const fetchFirst = useCallback(async (targetId: string, showLoading: boolean) => {
+    const reqId = ++reqSeqRef.current;
+    if (showLoading) {
+      setState({ matchId: targetId, items: [], nextCursor: null, loading: true, error: null });
+    }
     try {
-      const res = await apiClient.highlights(matchId, 8);
-      setNextCursor(res.next_cursor);
-      setItems((prev) => {
+      const res = await apiClient.highlights(targetId, 8);
+      if (reqId !== reqSeqRef.current) return;
+      setState((prev) => {
+        const sameMatch = prev.matchId === targetId;
+        const baseItems = sameMatch ? prev.items : [];
         const merged = new Map<number, HighlightItem>();
         for (const it of res.items) merged.set(it.cycle, it);
-        for (const it of prev) if (!merged.has(it.cycle)) merged.set(it.cycle, it);
-        return [...merged.values()].sort((a, b) => b.cycle - a.cycle);
+        for (const it of baseItems) if (!merged.has(it.cycle)) merged.set(it.cycle, it);
+        const sorted = [...merged.values()].sort((a, b) => b.cycle - a.cycle);
+        const nextCursor =
+          sameMatch && baseItems.length > res.items.length ? prev.nextCursor : res.next_cursor;
+        return {
+          matchId: targetId,
+          items: sorted,
+          nextCursor,
+          loading: false,
+          error: null,
+        };
       });
-      setError(null);
     } catch (err: any) {
-      setError(err?.message || 'Could not load match highlights.');
-    } finally {
-      setLoading(false);
+      if (reqId !== reqSeqRef.current) return;
+      setState((prev) => ({
+        matchId: targetId,
+        items: prev.matchId === targetId ? prev.items : [],
+        nextCursor: prev.matchId === targetId ? prev.nextCursor : null,
+        loading: false,
+        error: err?.message || 'Could not load match highlights.',
+      }));
     }
-  }, [matchId]);
+  }, []);
 
   useEffect(() => {
-    setLoading(true);
-    void loadFirst();
-  }, [loadFirst]);
-
-  useEffect(() => {
-    if (refreshKey !== undefined && refreshKey !== null) void loadFirst();
-  }, [refreshKey, loadFirst]);
-
-  useEffect(() => {
-    if (liveStatus === 'live' && !wasLiveRef.current) void loadFirst();
+    prevRefreshRef.current = { matchId, key: refreshKey };
     wasLiveRef.current = liveStatus === 'live';
-  }, [liveStatus, loadFirst]);
+    hadLiveOnceRef.current = false;
+    void fetchFirst(matchId, true);
+    return () => {
+      reqSeqRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId, fetchFirst]);
+
+  useEffect(() => {
+    const prev = prevRefreshRef.current;
+    if (prev.matchId !== matchId) return;
+    if (refreshKey === undefined || refreshKey === null || refreshKey === prev.key) return;
+    const shouldSkipFirstHydrate = prev.key === undefined;
+    prevRefreshRef.current = { matchId, key: refreshKey };
+    if (shouldSkipFirstHydrate) return;
+    void fetchFirst(matchId, false);
+  }, [matchId, refreshKey, fetchFirst]);
+
+  useEffect(() => {
+    if (liveStatus === 'live') {
+      if (!wasLiveRef.current && hadLiveOnceRef.current) {
+        void fetchFirst(matchId, false);
+      }
+      hadLiveOnceRef.current = true;
+    }
+    wasLiveRef.current = liveStatus === 'live';
+  }, [liveStatus, matchId, fetchFirst]);
 
   const loadMore = useCallback(async () => {
-    if (nextCursor === null) return;
+    if (state.matchId !== matchId || state.nextCursor === null) return;
+    const reqId = ++reqSeqRef.current;
+    const cursor = state.nextCursor;
     try {
-      const res = await apiClient.highlights(matchId, 8, nextCursor);
-      setNextCursor(res.next_cursor);
-      setItems((prev) => {
-        const merged = new Map(prev.map((i) => [i.cycle, i] as const));
+      const res = await apiClient.highlights(matchId, 8, cursor);
+      if (reqId !== reqSeqRef.current) return;
+      setState((prev) => {
+        if (prev.matchId !== matchId) return prev;
+        const merged = new Map(prev.items.map((i) => [i.cycle, i] as const));
         for (const it of res.items) merged.set(it.cycle, it);
-        return [...merged.values()].sort((a, b) => b.cycle - a.cycle);
+        return {
+          ...prev,
+          items: [...merged.values()].sort((a, b) => b.cycle - a.cycle),
+          nextCursor: res.next_cursor,
+          error: null,
+        };
       });
     } catch (err: any) {
-      setError(err?.message || 'Could not load more highlights.');
+      if (reqId !== reqSeqRef.current) return;
+      setState((prev) =>
+        prev.matchId === matchId
+          ? { ...prev, error: err?.message || 'Could not load more highlights.' }
+          : prev,
+      );
     }
-  }, [matchId, nextCursor]);
+  }, [matchId, state.matchId, state.nextCursor]);
 
+  const refresh = useCallback(() => fetchFirst(matchId, false), [matchId, fetchFirst]);
   const retry = useCallback(() => {
-    setError(null);
-    void loadFirst();
-  }, [loadFirst]);
+    void fetchFirst(matchId, state.matchId !== matchId || state.items.length === 0);
+  }, [matchId, fetchFirst, state.matchId, state.items.length]);
 
-  return { items, nextCursor, loading, error, loadMore, refresh: loadFirst, retry };
+  const aligned = state.matchId === matchId;
+  return {
+    items: aligned ? state.items : [],
+    nextCursor: aligned ? state.nextCursor : null,
+    loading: aligned ? state.loading : true,
+    error: aligned ? state.error : null,
+    loadMore,
+    refresh,
+    retry,
+  };
 }

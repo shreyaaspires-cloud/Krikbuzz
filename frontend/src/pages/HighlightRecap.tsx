@@ -79,8 +79,9 @@ export default function HighlightRecapPage() {
     void load();
   }, [load]);
 
+  const resultLower = recap?.result.toLowerCase() ?? '';
   const photo =
-    recap && recap.result.toLowerCase().includes('gold')
+    resultLower.includes('gold') || resultLower.includes('royals') || resultLower.includes('waves')
       ? '/art/recap-gold.jpg'
       : '/art/recap-celebration.jpg';
 
@@ -153,7 +154,7 @@ export default function HighlightRecapPage() {
                       {inn.runs}/{inn.wickets}
                     </span>
                     <span className="w-12 text-right text-[14px] text-muted">
-                      {inn.overs.replace('.0', '')} ov
+                      {inn.overs.endsWith('.0') ? inn.overs.slice(0, -2) : inn.overs} ov
                     </span>
                   </div>
                 </div>

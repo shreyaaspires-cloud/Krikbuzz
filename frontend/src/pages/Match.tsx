@@ -59,6 +59,147 @@ function useRetryCountdown(retryUntil: number | null, clear: () => void) {
   return remaining;
 }
 
+interface VoiceInputOptions {
+  maxLength: number;
+  active?: boolean;
+  disabled?: boolean;
+  actionLabel: string;
+  onTranscript: (transcript: string, maxLength: number) => void;
+}
+
+function useVoiceInput({ maxLength, active = true, disabled = false, actionLabel, onTranscript }: VoiceInputOptions) {
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const recognitionRef = useRef<any>(null);
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
+
+  const speechSupported = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const w = window as any;
+    return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+  }, []);
+
+  const stop = useCallback(() => {
+    const rec = recognitionRef.current;
+    recognitionRef.current = null;
+    if (rec) {
+      try {
+        rec.onend = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.stop?.();
+        rec.abort?.();
+      } catch {
+        // ignore stop race
+      }
+    }
+    setListening(false);
+  }, []);
+
+  const clearFeedback = useCallback(() => {
+    setError(null);
+    setHint(null);
+  }, []);
+
+  useEffect(() => () => stop(), [stop]);
+
+  useEffect(() => {
+    if (!active || disabled) {
+      stop();
+      if (!active) setError(null);
+    }
+  }, [active, disabled, stop]);
+
+  const toggle = useCallback(() => {
+    if (disabled) return;
+    if (listening) {
+      stop();
+      return;
+    }
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setError('Voice input requires HTTPS or localhost. Type your text instead.');
+      setHint(null);
+      return;
+    }
+    if (!speechSupported) {
+      setError('Voice input is not supported in this browser. Try Chrome or Edge, or type instead.');
+      setHint(null);
+      return;
+    }
+    const w = window as any;
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    const rec = new SR();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event: any) => {
+      const transcript = String(event.results?.[0]?.[0]?.transcript || '').trim();
+      if (transcript) {
+        onTranscriptRef.current(transcript, maxLength);
+        setHint(`Voice transcript added. Review or edit it, then press ${actionLabel}.`);
+        setError(null);
+      }
+      setListening(false);
+    };
+    rec.onend = () => {
+      if (recognitionRef.current === rec) recognitionRef.current = null;
+      setListening(false);
+    };
+    rec.onerror = (event: any) => {
+      if (recognitionRef.current === rec) recognitionRef.current = null;
+      setListening(false);
+      const code = String(event?.error || '');
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setError('Microphone permission was denied. Allow microphone access in your browser, or type instead.');
+      } else if (code === 'no-speech') {
+        setError('No speech detected. Tap the mic and try again, or type instead.');
+      } else if (code === 'audio-capture') {
+        setError('No microphone was found. Type instead.');
+      } else if (code === 'network') {
+        setError('Voice recognition needs a network connection. Type instead.');
+      } else if (code !== 'aborted') {
+        setError('Voice input stopped. Type instead.');
+      }
+    };
+    recognitionRef.current = rec;
+    setListening(true);
+    setError(null);
+    setHint(null);
+    try {
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+      setError('Voice input could not start. Type instead.');
+    }
+  }, [actionLabel, disabled, listening, maxLength, speechSupported, stop]);
+
+  return { speechSupported, listening, error, hint, toggle, stop, clearFeedback };
+}
+
+function MicIcon({ listening }: { listening: boolean }) {
+  return (
+    <span className="relative inline-flex items-center justify-center">
+      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3M9 21h6" strokeLinecap="round" />
+      </svg>
+      {listening && <span className="absolute -right-1 -top-1 h-2 w-2 animate-pulse rounded-full bg-live" aria-hidden="true" />}
+    </span>
+  );
+}
+
+function appendTranscript(prev: string, transcript: string, maxLength: number): string {
+  const clean = transcript.trim();
+  if (!clean) return prev;
+  const base = prev.trim();
+  const combined = base ? `${base} ${clean}` : clean;
+  return combined.slice(0, maxLength);
+}
+
 /* ------------------------------------------------------------------ live */
 function LivePanel({ onAsk, offline }: { onAsk: () => void; offline: boolean }) {
   const { state } = useMatch();
@@ -621,6 +762,14 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
   const listRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
   const forceScrollRef = useRef(false);
+  const voiceDisabled = busy || remaining > 0 || offline || !user || user.role !== 'fan';
+  const voice = useVoiceInput({
+    maxLength: 200,
+    active: !offline,
+    disabled: voiceDisabled,
+    actionLabel: 'Send',
+    onTranscript: (transcript, maxLen) => setText((prev) => appendTranscript(prev, transcript, maxLen)),
+  });
 
   useEffect(() => {
     const el = listRef.current;
@@ -633,6 +782,8 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
   async function sendMessage(raw: string) {
     const trimmed = raw.trim();
     if (!trimmed || submittingRef.current || !user || user.role !== 'fan' || remaining > 0 || offline) return;
+    voice.stop();
+    voice.clearFeedback();
     submittingRef.current = true;
     setBusy(true);
     setError(null);
@@ -759,12 +910,30 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
                 )}
               </div>
             )}
+            {voice.error && (
+              <p className="rounded-xl border border-wicket/30 bg-wicketbg px-3 py-2 text-xs text-wicket" role="alert">
+                {voice.error}
+              </p>
+            )}
+            {voice.listening && (
+              <p className="text-xs font-medium text-accent" role="status">
+                Listening… speak your message. Transcript fills the box for review before sending.
+              </p>
+            )}
+            {voice.hint && !voice.listening && !voice.error && (
+              <p className="text-xs text-accent" role="status">
+                {voice.hint}
+              </p>
+            )}
             <div className="flex items-end gap-2">
               <textarea
                 rows={1}
                 className="input max-h-24 flex-1 resize-none py-2.5 text-sm"
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  if (voice.hint) voice.clearFeedback();
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -772,10 +941,33 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
                   }
                 }}
                 maxLength={200}
-                placeholder="Write a message…"
+                placeholder="Write or speak a message…"
                 aria-label="Chat message"
                 disabled={busy || remaining > 0}
               />
+              <button
+                type="button"
+                className={`btn !min-h-[44px] !min-w-[44px] shrink-0 rounded-xl !px-0 ${
+                  voice.listening
+                    ? 'border border-live bg-wicketbg text-live'
+                    : voice.speechSupported
+                      ? 'border border-line2 bg-card text-fg hover:border-accent/50 hover:bg-card2'
+                      : 'border border-line bg-card2 text-muted/70'
+                }`}
+                onClick={voice.toggle}
+                disabled={busy || remaining > 0}
+                aria-label={voice.listening ? 'Stop voice input' : 'Speak message'}
+                aria-pressed={voice.listening}
+                title={
+                  voice.speechSupported
+                    ? voice.listening
+                      ? 'Stop voice input'
+                      : 'Voice message (fills box for review)'
+                    : 'Voice input unavailable in this browser'
+                }
+              >
+                <MicIcon listening={voice.listening} />
+              </button>
               <button
                 type="submit"
                 className="btn-primary !min-w-[44px] shrink-0 rounded-xl !px-3.5"
@@ -785,7 +977,13 @@ function ChatPanel({ compact = false, offline }: { compact?: boolean; offline: b
               </button>
             </div>
             <div className="flex justify-between text-[11px] text-muted">
-              <span>{busy ? 'Checking moderation…' : 'Enter to send · 5 msgs / 10s'}</span>
+              <span>
+                {busy
+                  ? 'Checking moderation…'
+                  : voice.listening
+                    ? 'Listening… tap the mic to stop'
+                    : 'Enter to send · Mic fills draft · 5 / 10s'}
+              </span>
               <span className="tnum">{text.length}/200</span>
             </div>
           </form>
@@ -825,6 +1023,19 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
   const remaining = useRetryCountdown(retryUntil, () => setRetryUntil(null));
   const listRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
+  const voiceDisabled = busy || remaining > 0 || offline || !open || !user || user.role !== 'fan';
+  const voice = useVoiceInput({
+    maxLength: 300,
+    active: open && !offline,
+    disabled: voiceDisabled,
+    actionLabel: 'Ask',
+    onTranscript: (transcript, maxLen) => setQuestion((prev) => appendTranscript(prev, transcript, maxLen)),
+  });
+
+  function handleClose() {
+    voice.stop();
+    onClose();
+  }
 
   useEffect(() => {
     const el = listRef.current;
@@ -834,6 +1045,8 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
   async function ask(rawQ: string, retryId?: string) {
     const trimmed = rawQ.trim();
     if (!trimmed || submittingRef.current || !user || user.role !== 'fan' || remaining > 0 || offline) return;
+    voice.stop();
+    voice.clearFeedback();
     submittingRef.current = true;
     setBusy(true);
     const id = retryId || `ask-${Date.now()}`;
@@ -871,7 +1084,7 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="Ask the match" subtitle="Verified live stats from this fixture" flush>
+    <Sheet open={open} onClose={handleClose} title="Ask the match" subtitle="Verified live stats from this fixture" flush>
       {offline ? (
         <div className="p-5 text-center text-sm text-muted">Reconnect to ask questions about this live match.</div>
       ) : !user ? (
@@ -950,31 +1163,96 @@ function AskSheet({ open, onClose, offline }: { open: boolean; onClose: () => vo
                   e.preventDefault();
                   void ask(question);
                 }}
-                className="flex items-end gap-2"
+                className="space-y-2"
               >
-                <textarea
-                  rows={1}
-                  className="input max-h-24 flex-1 resize-none py-2.5 text-sm"
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void ask(question);
+                {voice.error && (
+                  <p className="rounded-xl border border-wicket/30 bg-wicketbg px-3 py-2 text-xs text-wicket" role="alert">
+                    {voice.error}
+                  </p>
+                )}
+                {voice.listening && (
+                  <p className="text-xs font-medium text-accent" role="status">
+                    Listening… speak your question. Transcript fills the box for review before asking.
+                  </p>
+                )}
+                {voice.hint && !voice.listening && !voice.error && (
+                  <p className="text-xs text-accent" role="status">
+                    {voice.hint}
+                  </p>
+                )}
+                <div className="flex items-end gap-2">
+                  <textarea
+                    rows={1}
+                    className="input max-h-24 flex-1 resize-none py-2.5 text-sm"
+                    value={question}
+                    onChange={(e) => {
+                      setQuestion(e.target.value);
+                      if (voice.hint) voice.clearFeedback();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void ask(question);
+                      }
+                    }}
+                    maxLength={300}
+                    placeholder="Ask or speak a question…"
+                    aria-label="Your question"
+                    disabled={busy || remaining > 0}
+                  />
+                  <button
+                    type="button"
+                    className={`btn !min-h-[44px] !min-w-[44px] shrink-0 rounded-xl !px-0 ${
+                      voice.listening
+                        ? 'border border-live bg-wicketbg text-live'
+                        : voice.speechSupported
+                          ? 'border border-line2 bg-card text-fg hover:border-accent/50 hover:bg-card2'
+                          : 'border border-line bg-card2 text-muted/70'
+                    }`}
+                    onClick={voice.toggle}
+                    disabled={busy || remaining > 0}
+                    aria-label={voice.listening ? 'Stop voice input' : 'Ask by voice'}
+                    aria-pressed={voice.listening}
+                    title={
+                      voice.speechSupported
+                        ? voice.listening
+                          ? 'Stop voice input'
+                          : 'Ask by voice (fills box for review)'
+                        : 'Voice input unavailable in this browser'
                     }
-                  }}
-                  maxLength={300}
-                  placeholder="Ask about this match…"
-                  aria-label="Your question"
-                  disabled={busy || remaining > 0}
-                />
-                <button
-                  type="submit"
-                  className="btn-primary !min-w-[44px] shrink-0 rounded-xl !px-4"
-                  disabled={busy || remaining > 0 || !question.trim()}
-                >
-                  {busy ? '…' : 'Ask'}
-                </button>
+                  >
+                    <MicIcon listening={voice.listening} />
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-primary !min-w-[44px] shrink-0 rounded-xl !px-4"
+                    disabled={busy || remaining > 0 || !question.trim()}
+                  >
+                    {busy ? '…' : 'Ask'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-muted">
+                  <span>
+                    {remaining > 0
+                      ? `Limit reached · retry in ${remaining}s`
+                      : voice.listening
+                        ? 'Listening… tap the mic to stop'
+                        : 'Enter to send · Shift+Enter for new line'}
+                  </span>
+                  {turns.length > 0 && (
+                    <button
+                      type="button"
+                      className="!min-h-[28px] text-[11px] font-medium text-muted hover:text-fg"
+                      onClick={() => {
+                        voice.stop();
+                        voice.clearFeedback();
+                        setTurns([]);
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
               </form>
             )}
           </div>
