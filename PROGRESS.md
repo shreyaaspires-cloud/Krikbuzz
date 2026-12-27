@@ -50,4 +50,16 @@
 - Bumped service worker shell cache in `frontend/public/sw.js` from `krikbuzz-shell-v1` to `krikbuzz-shell-v2`.
 - Added unit tests in `frontend/src/utils.test.ts` (`predictionStateInfo`, `teamBadgeTone`) and `frontend/src/realtime.test.ts` (late `user_id` merge on chat dedupe).
 - **Verification**: `npm run build` succeeded cleanly (`index-Dl4RqpP7.css` 40.48 kB, `index-Ce3Hriqp.js` 262.78 kB); Vitest ran **19/19 passed** (note sandbox emits non-fatal EPERM warning probing `C:\Users\ruchi\package.json` for `jsdom`).
-## Phase 8 — Final Verification (Pending)
+## Phase 8 — Final Verification (Completed)
+- **Full backend test suite**: `pytest -q` -> **78 passed in 196.18s** (0 failures).
+- **Ask singular/plural grammar polish**: Updated `backend/app/ask.py` (`top_scorer` and `player_stats`) to render `1 four` / `1 six` cleanly; re-verified `pytest tests/test_ask.py -q` -> **13 passed in 49.70s**.
+- **Frontend production build**: `npm run build` (`tsc --noEmit && vite build`) -> succeeded cleanly (`index-Dl4RqpP7.css` 40.48 kB, `index-Ce3Hriqp.js` 262.78 kB).
+- **Frontend unit tests**: `npm test` (`vitest run`) -> **19 passed** (`src/utils.test.ts` 7, `src/realtime.test.ts` 12); sandbox emitted a non-fatal EPERM warning probing `C:\Users\ruchi\package.json`.
+- **Live localhost API verification (`http://127.0.0.1:8000`)**:
+  - `GET /api/health` -> `200 {"status": "ok"}`
+  - `GET /api/matches/demo` -> `200` (live cycle 20, innings 2, real score & target)
+  - `GET /api/matches/demo/scorecard` -> `200`, `adds_up=True`
+  - `POST /api/matches/demo/ask` -> verified all 9 intents (`score`, `top_scorer`, `top_wicket_taker`, `run_rate`, `sixes`, `fours`, `last_over`, `required_rate`, plus unsupported refusal) returning exact `{"answer"}` JSON keys and accurate `X-Ask-Supported` / `X-Ask-Intent` / `X-Ask-Source` headers.
+  - `POST /api/matches/demo/chat` -> local obfuscated blocklist (`f*ck this`) returned `422 abusive_message`; unconfigured AI provider returned fail-closed `503 moderation_unavailable` with clear message; 6th attempt returned `429 rate_limited` with `Retry-After: 10`. Temporary QA test user cleaned up afterward.
+- **Automated browser viewport QA**: NOT executed — Chrome remote debugging was unavailable (`DevToolsActivePort` not found at `C:\Users\ruchi\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`). Needs manual check or re-run once Chrome remote debugging is enabled at `chrome://inspect/#remote-debugging`.
+- **Configuration note**: `.env` currently lacks `GEMINI_API_KEY` + `GEMINI_MODEL` (and optional `GROQ_API_KEY` + `GROQ_MODEL`). Contextual AI moderation and AI-generated commentary remain safely fail-closed (`503` / deterministic `fallback`) until those keys are supplied.

@@ -214,9 +214,13 @@ async def _answer_intent(db: AsyncSession, match_id: str, intent: str, pid: str 
             return "No balls have been faced yet, so there is no top scorer."
         name = PLAYER_NAMES.get(row["batter_id"], row["batter_id"])
         sr = 100 * int(row["runs"]) / int(row["balls"]) if int(row["balls"]) else 0.0
+        fours_n = int(row["fours"])
+        sixes_n = int(row["sixes"])
+        f_label = "four" if fours_n == 1 else "fours"
+        s_label = "six" if sixes_n == 1 else "sixes"
         return (
             f"{name} is the top scorer with {row['runs']} runs from {row['balls']} balls. "
-            f"({row['fours']} fours, {row['sixes']} sixes, SR {sr:.1f}.)"
+            f"({fours_n} {f_label}, {sixes_n} {s_label}, SR {sr:.1f}.)"
         )
 
     if intent == "top_wicket_taker":
@@ -332,9 +336,13 @@ async def _answer_intent(db: AsyncSession, match_id: str, intent: str, pid: str 
             br = int(bat["runs"])
             bl = int(bat["balls"])
             sr = 100 * br / bl if bl else 0.0
+            fours_n = int(bat["fours"])
+            sixes_n = int(bat["sixes"])
+            f_label = "four" if fours_n == 1 else "fours"
+            s_label = "six" if sixes_n == 1 else "sixes"
             parts.append(
                 f"{name} has scored {br} runs from {bl} balls (strike rate {sr:.2f}). "
-                f"({bat['fours']} fours, {bat['sixes']} sixes.)"
+                f"({fours_n} {f_label}, {sixes_n} {s_label}.)"
             )
         if bowl and int(bowl["legal"]) > 0:
             legal_b = int(bowl["legal"])
