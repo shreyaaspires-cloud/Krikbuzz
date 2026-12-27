@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     gemini_model: str | None = None
     groq_api_key: str | None = None
     groq_model: str | None = None
+    # Local Ollama provider (dev/local only; not reachable from Railway unless privately hosted).
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str | None = None
+    # Organiser-approved OpenAI-compatible inference endpoint (AI_* preferred; LLM_* kept as alias).
+    ai_base_url: str | None = None
+    ai_api_key: str | None = None
+    ai_model: str | None = None
     # Optional server-only OpenAI-compatible endpoint (for example a private llama.cpp server).
     # LLM_BASE_URL is the trusted origin that includes /v1; /chat/completions is appended once.
     llm_base_url: str | None = None
@@ -34,8 +41,8 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     ball_interval: float = 2.5
     commentary_batch_seconds: float = 12.0
-    ai_timeout_seconds: float = 4.0
-    ai_provider_cooldown_seconds: float = 60.0
+    ai_timeout_seconds: float = 10.0
+    ai_provider_cooldown_seconds: float = 15.0
     ai_commentary_max_attempts: int = 3
     simulator_enabled: bool = True
     frontend_dist: str | None = None

@@ -124,3 +124,18 @@ file records the repair pass against `Krikbuzz-Freebuff-Repair.md`.
    not proven end-to-end; storage, dedupe, expiry, unsubscribe and SW handlers are tested/mocked.
 6. Full offline hard reload and real speech recognition were not exercised; SW precache and mic
    visibility were verified.
+
+
+## Phase 8 — AI Integration & Moderation Fix
+- **Root cause**: `.env` currently has no configured AI provider (`GEMINI_API_KEY`, `GROQ_API_KEY`, `AI_BASE_URL`/`LLM_BASE_URL`, or `OLLAMA_MODEL`), and local Ollama is not installed/running on `http://127.0.0.1:11434`. Fan Chat therefore safely fails closed with HTTP `503 moderation_unavailable` after local blocklist checks.
+- **Files changed**:
+  - `backend/app/config.py`: Added `OLLAMA_BASE_URL` (default `http://127.0.0.1:11434`), `OLLAMA_MODEL`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (preserving `LLM_*` aliases). Updated defaults to `AI_TIMEOUT_SECONDS=10.0` and `AI_PROVIDER_COOLDOWN_SECONDS=15.0`.
+  - `backend/app/ai.py`: Added async `httpx` `OllamaProvider` (`/api/chat`, `format: "json"`, `temperature: 0.1`, `/api/tags` `check_ready()`), wired `AI_*` aliases and `OLLAMA_*` into `AIService._build_providers()`, and updated moderation prompt for English, Hindi, Hinglish, and Marathi (allowing cricket chat/greetings, blocking harassment, caste discrimination, hate, threats, sexual content, PII, spam, and prompt injection).
+  - `backend/app/ask.py`: Added grounded SQL intents `match_situation` (advantage/momentum from score, wickets, remaining balls, RRR, recent 12 deliveries; no fabricated win probability) and `recent_boundaries` (fours/sixes/wickets in last 12 deliveries), preserving exact `{"answer": "..."}` JSON response.
+  - `.env.example`: Documented `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_SECONDS=10`, and `AI_PROVIDER_COOLDOWN_SECONDS=15`.
+- **Verification**: `pytest tests/test_ai.py tests/test_ask.py tests/test_chat.py -q` → **42 passed in 108.22s**.
+- **Remaining blocker**: No live LLM provider is installed or configured on this machine (`http://127.0.0.1:11434` unreachable; no `GEMINI_API_KEY`/`GROQ_API_KEY`/`AI_API_KEY` in `.env`). Real end-to-end approved chat moderation and AI commentary cannot succeed until one provider is configured and running.
+- **Exact startup commands**:
+  - Local Ollama (dev): `ollama serve`, then `ollama pull <model>`, and set `OLLAMA_MODEL=<model>` in `.env`.
+  - Cloud / Railway: set `GEMINI_API_KEY` + `GEMINI_MODEL`, or `GROQ_API_KEY` + `GROQ_MODEL`, or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` (never expose localhost Ollama publicly).
+  - Backend: `cd backend && alembic upgrade head && python run.py`

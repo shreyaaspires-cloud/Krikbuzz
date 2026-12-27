@@ -183,6 +183,22 @@ def rule_intent(question: str, last_player: str | None = None) -> tuple[str, str
         return "fours", None
     if any(k in q for k in ("last over", "previous over", "latest over", "recent over", "over just bowled")):
         return "last_over", None
+    if any(
+        k in q
+        for k in (
+            "who will win",
+            "who do you think will win",
+            "who is winning",
+            "advantage",
+            "stronger position",
+            "match situation",
+            "momentum",
+            "who is ahead",
+        )
+    ):
+        return "match_situation", None
+    if any(k in q for k in ("recent boundaries", "recent wickets", "last few balls", "recent deliveries")):
+        return "recent_boundaries", None
     if "crr" in tokens or any(k in q for k in ("run rate", "scoring rate", "current rate")):
         return "run_rate", None
     if any(k in q for k in ("score", "how many runs", "total", "chasing", "match status")):
@@ -489,12 +505,80 @@ async def _answer_intent(
             return f"{name} has not batted or bowled in this innings yet."
         return " ".join(parts)
 
+    if intent == "match_situation":
+        if legal == 0:
+            return f"Insufficient match data so far: {team} have not faced a legal ball yet in innings {inn['innings']}."
+        bowl_team = TEAMS[inn["bowling_team"]]
+        recent_rows = (
+            await db.execute(
+                text(
+                    "SELECT bat_runs, extras, wicket, legal FROM krikbuzz.balls "
+                    "WHERE match_id=:m AND cycle_id=:c AND innings=:i ORDER BY seq DESC LIMIT 12"
+                ),
+                params,
+            )
+        ).mappings().all()
+        rec_runs = sum(int(r["bat_runs"]) + int(r["extras"]) for r in recent_rows)
+        rec_wkts = sum(1 for r in recent_rows if r["wicket"])
+        crr = run_rate(runs, legal)
+        if inn["innings"] == 2 and target is not None:
+            need = max(int(target) - runs, 0)
+            left = max(120 - legal, 0)
+            rrr = (6 * need / left) if left > 0 and need > 0 else 0.0
+            if need <= 0:
+                edge = f"{team} have completed the chase of {target}."
+            elif rrr <= crr and wickets <= 6:
+                edge = f"{team} appear to hold the advantage while chasing {target}."
+            elif rrr > crr + 2.0 or wickets >= 7:
+                edge = f"{bowl_team} appear to hold the advantage defending {target}."
+            else:
+                edge = "The match is evenly poised based on current score, wickets and required rate."
+            return (
+                f"{edge} {team} are {runs}/{wickets} ({overs} ov, CRR {crr:.2f}), needing {need} from {left} balls "
+                f"(RRR {rrr:.2f}). Recent {len(recent_rows)} deliveries: {rec_runs} runs, {rec_wkts} wicket(s). "
+                "This is a factual situation summary, not a win probability or guaranteed outcome."
+            )
+        if wickets <= 2 and crr >= 8.5:
+            edge = f"{team} are in a strong batting position."
+        elif wickets >= 5 and crr < 7.0:
+            edge = f"{bowl_team} appear to have the upper hand with regular wickets."
+        else:
+            edge = "The first innings is fairly balanced at this stage."
+        return (
+            f"{edge} {team} are {runs}/{wickets} after {overs} overs (CRR {crr:.2f}). "
+            f"Recent {len(recent_rows)} deliveries: {rec_runs} runs, {rec_wkts} wicket(s). "
+            "No target is set yet in the first innings, and this is not a win probability."
+        )
+
+    if intent == "recent_boundaries":
+        recent_rows = (
+            await db.execute(
+                text(
+                    "SELECT COUNT(*) FILTER (WHERE bat_runs=4)::int AS fours, "
+                    "COUNT(*) FILTER (WHERE bat_runs=6)::int AS sixes, "
+                    "COUNT(*) FILTER (WHERE wicket)::int AS wickets, "
+                    "COUNT(*)::int AS balls "
+                    "FROM (SELECT bat_runs, wicket FROM krikbuzz.balls "
+                    "WHERE match_id=:m AND cycle_id=:c AND innings=:i ORDER BY seq DESC LIMIT 12) r"
+                ),
+                params,
+            )
+        ).mappings().first()
+        n_balls = int(recent_rows["balls"] or 0)
+        if n_balls == 0:
+            return "No balls have been bowled yet in this innings."
+        return (
+            f"In the last {n_balls} deliveries, {team} hit {recent_rows['fours']} four(s), "
+            f"{recent_rows['sixes']} six(es), and lost {recent_rows['wickets']} wicket(s)."
+        )
+
     return UNSUPPORTED_ANSWER
 
 
 _SUPPORTED_INTENTS = {
     "top_scorer", "top_wicket_taker", "score", "run_rate", "required_rate",
     "sixes", "fours", "last_over", "player_stats", "player_sixes", "player_fours",
+    "match_situation", "recent_boundaries",
 }
 
 
