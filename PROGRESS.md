@@ -13,7 +13,11 @@
   - `backend/tests/test_ask.py` & `backend/tests/test_chat.py`: Added tests for expanded Ask phrasings, metadata headers, obfuscated blocklist evasions, benign false-positive safety, and moderation fallback provider on HTTP 429.
 - **Verification**: `pytest tests/test_ask.py tests/test_chat.py tests/test_ai.py -q` — 42 passed (41 in full targeted batch + updated six-roll case verified passing). Baseline suite prior to edits: 75 passed. Frontend vitest baseline: 17 passed.
 
-## Phase 2 — Design System (Pending)
+## Phase 2 — Design System (Completed)
+- Standardized exact design tokens in `frontend/tailwind.config.js` and `frontend/src/index.css`: background `#07120F`, primary card `#101C19`, secondary card `#0B1713`, subtle green-grey borders `#1B2E28`/`#264037`, emerald accent `#3DDC84`, AI purple `#8B5CF6`, wicket red `#E5484D`, primary text `#F3F7F5`, secondary text `#A7B5B0`.
+- Added Inter Variable score/display hierarchy utilities (`.score-display`, `.section-label`, `.tnum`), restrained dark scrollbars, `.btn-ai`, `.btn-danger-ghost`, `.bucket-card` selection states, `.no-scrollbar`, and reduced-motion-safe animations (`chip-in`, `fade-up`, `dot-bounce`).
+- Added `teamBadgeTone()` and `predictionStateInfo()` helpers in `frontend/src/utils.ts` for consistent team monograms and Open/Submitted/Locked/Correct/Partial/Incorrect/Voided badges.
+- **Verification**: `npm run build` (`tsc --noEmit && vite build`) succeeded cleanly (`index-DwH_rfX0.css` 30.09 kB, `index-YNgyD3kz.js` 236.01 kB).
 ## Phase 3 — Home & Responsive Navigation (Pending)
 ## Phase 4 — Live Match Centre (Pending)
 ## Phase 5 — Predictions & Leaderboard (Pending)

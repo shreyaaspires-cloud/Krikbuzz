@@ -1,4 +1,4 @@
-import type { Ball, Bucket } from './types';
+import type { Ball, Bucket, Prediction } from './types';
 
 export type ChipTone = 'dot' | 'run' | 'four' | 'six' | 'wicket' | 'extra';
 
@@ -45,11 +45,11 @@ export function overBallName(over: number, ball: number): string {
 }
 
 export function statusClass(status: string): string {
-  if (status === 'live') return 'bg-accent/15 text-accent border-accent/30';
+  if (status === 'live') return 'bg-accent/12 text-accent border-accent/30';
   if (status === 'catching_up' || status === 'reconnecting' || status === 'offline') {
-    return 'bg-[#3A3220] text-[#F2C14E] border-[#5A4A24]';
+    return 'bg-warnbg text-warn border-warn/35';
   }
-  return 'bg-[#1B2B26] text-muted border-line';
+  return 'bg-[#172621] text-muted border-line';
 }
 
 export function statusText(status: string): string {
@@ -70,4 +70,71 @@ export function statusText(status: string): string {
 export function teamShort(name: string): string {
   const parts = name.split(' ');
   return parts.map((p) => p[0]).join('').toUpperCase().slice(0, 3);
+}
+
+export function teamBadgeTone(teamNameOrCode: string): string {
+  const key = teamNameOrCode.toLowerCase();
+  if (key.includes('blue') || key.includes('mumbai') || key === 'mb') {
+    return 'border-[#38BDF8]/30 bg-[#102736] text-[#7DD3FC]';
+  }
+  if (key.includes('gold') || key.includes('coastal') || key === 'cg') {
+    return 'border-warn/35 bg-warnbg text-warn';
+  }
+  return 'border-accent/30 bg-accent/12 text-accent';
+}
+
+export interface PredictionBadgeInfo {
+  label: string;
+  short: string;
+  className: string;
+  tone: 'open' | 'submitted' | 'locked' | 'correct' | 'partial' | 'incorrect' | 'void';
+}
+
+export function predictionStateInfo(p: Pick<Prediction, 'status' | 'points' | 'over_state'>): PredictionBadgeInfo {
+  if (p.status === 'void') {
+    return {
+      label: 'Voided',
+      short: 'Voided',
+      className: 'border-line bg-[#16231F] text-muted',
+      tone: 'void',
+    };
+  }
+  if (p.status === 'pending') {
+    if (p.over_state === 'started') {
+      return {
+        label: 'Locked · In progress',
+        short: 'Locked',
+        className: 'border-warn/35 bg-warnbg text-warn',
+        tone: 'locked',
+      };
+    }
+    return {
+      label: 'Submitted',
+      short: 'Submitted',
+      className: 'border-accent/35 bg-accent/12 text-accent',
+      tone: 'submitted',
+    };
+  }
+  if (p.points === 10) {
+    return {
+      label: 'Correct (+10)',
+      short: 'Correct +10',
+      className: 'border-accent/45 bg-accent/15 text-accent',
+      tone: 'correct',
+    };
+  }
+  if (p.points === 3) {
+    return {
+      label: 'Partially correct (+3)',
+      short: 'Partial +3',
+      className: 'border-warn/40 bg-warnbg text-warn',
+      tone: 'partial',
+    };
+  }
+  return {
+    label: 'Incorrect (0)',
+    short: 'Incorrect 0',
+    className: 'border-wicket/35 bg-wicketbg/70 text-[#FFB4B6]',
+    tone: 'incorrect',
+  };
 }

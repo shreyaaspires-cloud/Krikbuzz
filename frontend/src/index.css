@@ -3,29 +3,64 @@
 @tailwind utilities;
 
 @layer base {
-  html {
-    background-color: #07120f;
-    color: #eaf2ef;
-    -webkit-text-size-adjust: 100%;
+  :root {
+    color-scheme: dark;
+    --kb-bg: #07120f;
+    --kb-card: #101c19;
+    --kb-card2: #0b1713;
+    --kb-line: #1b2e28;
+    --kb-accent: #3ddc84;
+    --kb-ai: #8b5cf6;
+    --kb-wicket: #e5484d;
+    --kb-fg: #f3f7f5;
+    --kb-muted: #a7b5b0;
   }
+
+  html {
+    background-color: var(--kb-bg);
+    color: var(--kb-fg);
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+  }
+
   body {
-    @apply bg-bg text-fg font-sans antialiased;
+    @apply bg-bg font-sans text-fg antialiased;
     min-height: 100vh;
     min-height: 100dvh;
+    overflow-x: hidden;
   }
+
   :focus-visible {
     outline: 2px solid #3ddc84;
     outline-offset: 2px;
-    border-radius: 6px;
+    border-radius: 8px;
   }
+
   button,
   a,
   input,
   textarea {
     -webkit-tap-highlight-color: transparent;
   }
+
   button {
     min-height: 44px;
+  }
+
+  /* Subtle dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #1f352e;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #2c4a40;
   }
 }
 
@@ -33,52 +68,100 @@
   .tnum {
     font-variant-numeric: tabular-nums;
   }
+
+  .score-display {
+    @apply font-extrabold leading-none tracking-[-0.03em] text-fg tnum;
+  }
+
+  .section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-muted;
+  }
+
   .card {
-    @apply rounded-2xl border border-line bg-card;
+    @apply rounded-2xl border border-line bg-card shadow-card;
   }
+
+  .card-subtle {
+    @apply rounded-xl border border-line bg-card2;
+  }
+
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50;
     min-height: 44px;
   }
+
   .btn-primary {
-    @apply btn bg-accent text-[#04150E] hover:bg-[#5AE89A] active:bg-[#31C874];
+    @apply btn bg-accent text-[#05160E] shadow-accent hover:bg-accent-hover active:scale-[0.99] active:bg-accent-press;
   }
+
   .btn-ghost {
-    @apply btn border border-line bg-card2 text-fg hover:border-accent/60 hover:bg-[#122520];
+    @apply btn border border-line bg-card2 text-fg hover:border-line2 hover:bg-elevated active:scale-[0.99];
   }
+
+  .btn-ai {
+    @apply btn border border-ai/35 bg-aibg/80 text-aitext hover:border-ai/60 hover:bg-aibg active:scale-[0.99];
+  }
+
+  .btn-danger-ghost {
+    @apply btn border border-wicket/30 bg-wicketbg/40 text-[#FFB4B6] hover:border-wicket/55 hover:bg-wicketbg/70;
+  }
+
   .input {
-    @apply w-full rounded-xl border border-line bg-card2 px-3.5 py-3 text-base text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30;
+    @apply w-full rounded-xl border border-line bg-card2 px-3.5 py-2.5 text-base text-fg placeholder:text-muted/65 transition-colors focus:border-accent/70 focus:outline-none focus:ring-2 focus:ring-accent/25;
     min-height: 44px;
   }
+
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-5;
+  }
+
   .chip {
-    @apply inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-bold tnum;
+    @apply inline-flex h-7 min-w-[28px] shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-none tnum transition-transform duration-150;
   }
   .chip-dot {
-    @apply chip bg-[#24332E] text-[#C9D6D1];
+    @apply chip border border-line bg-[#182722] text-muted;
   }
   .chip-run {
-    @apply chip bg-[#24332E] text-fg;
+    @apply chip border border-line2 bg-[#1D302A] text-fg;
   }
   .chip-four {
-    @apply chip bg-accent text-[#04150E];
+    @apply chip border border-accent/50 bg-accent text-[#05160E];
   }
   .chip-six {
-    @apply chip bg-ai text-white;
+    @apply chip border border-ai/60 bg-ai text-white;
   }
   .chip-wicket {
-    @apply chip bg-wicket text-white;
+    @apply chip border border-wicket/60 bg-wicket text-white;
   }
   .chip-extra {
-    @apply chip bg-[#3A3220] text-[#F2C14E];
+    @apply chip border border-warn/40 bg-warnbg text-warn;
   }
+
+  .bucket-card {
+    @apply relative flex min-h-[58px] flex-col items-center justify-center rounded-xl border border-line bg-card2 px-2 py-2.5 text-center font-bold text-fg tnum transition-all duration-150 hover:border-line2 hover:bg-elevated active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .bucket-card-active {
+    @apply border-accent bg-accent/15 text-accent ring-1 ring-accent/40;
+  }
+
   .nav-link {
-    @apply flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium;
+    @apply flex min-h-[48px] flex-1 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium transition-colors;
   }
+
   .tab-btn {
-    @apply relative flex min-h-[44px] flex-1 items-center justify-center whitespace-nowrap px-2 text-[13px] font-semibold transition-colors sm:px-3 sm:text-sm;
+    @apply relative flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap px-3.5 text-[13px] font-semibold transition-colors sm:flex-1 sm:px-3 sm:text-sm;
   }
+
   .skeleton {
-    @apply animate-pulse rounded-xl bg-[#16241F];
+    @apply animate-pulse rounded-xl bg-[#15241F];
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 
