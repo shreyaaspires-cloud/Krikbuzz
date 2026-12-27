@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #07120f;
+    color: #eaf2ef;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-bg text-fg font-sans antialiased;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  :focus-visible {
+    outline: 2px solid #3ddc84;
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button,
+  a,
+  input,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    min-height: 44px;
+  }
+}
+
+@layer components {
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  .card {
+    @apply rounded-2xl border border-line bg-card;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    min-height: 44px;
+  }
+  .btn-primary {
+    @apply btn bg-accent text-[#04150E] hover:bg-[#5AE89A] active:bg-[#31C874];
+  }
+  .btn-ghost {
+    @apply btn border border-line bg-card2 text-fg hover:border-accent/60 hover:bg-[#122520];
+  }
+  .input {
+    @apply w-full rounded-xl border border-line bg-card2 px-3.5 py-3 text-base text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30;
+    min-height: 44px;
+  }
+  .chip {
+    @apply inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1.5 text-xs font-bold tnum;
+  }
+  .chip-dot {
+    @apply chip bg-[#24332E] text-[#C9D6D1];
+  }
+  .chip-run {
+    @apply chip bg-[#24332E] text-fg;
+  }
+  .chip-four {
+    @apply chip bg-accent text-[#04150E];
+  }
+  .chip-six {
+    @apply chip bg-ai text-white;
+  }
+  .chip-wicket {
+    @apply chip bg-wicket text-white;
+  }
+  .chip-extra {
+    @apply chip bg-[#3A3220] text-[#F2C14E];
+  }
+  .nav-link {
+    @apply flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium;
+  }
+  .tab-btn {
+    @apply relative flex min-h-[44px] flex-1 items-center justify-center whitespace-nowrap px-2 text-[13px] font-semibold transition-colors sm:px-3 sm:text-sm;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-xl bg-[#16241F];
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

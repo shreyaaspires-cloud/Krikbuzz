@@ -1,0 +1,104 @@
+"""Always-live simulator with a PostgreSQL advisory lock and monotonic schedule."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from .commentary import run_commentary_worker
+from .config import get_settings
+from .game import DEFAULT_MATCH_ID, Game
+from .hub import MatchHub
+
+logger = logging.getLogger("krikbuzz.simulator")
+ADVISORY_LOCK_KEY = 0x4B52494B  # "KRIK"
+
+
+class Simulator:
+    def __init__(self, game: Game, hub: MatchHub, ai=None, interval: float | None = None):
+        self.game = game
+        self.hub = hub
+        self.ai = ai
+        self.interval = interval
+        self._stop = asyncio.Event()
+        self._tasks: list[asyncio.Task] = []
+        self._lock_conn = None
+        self._lock_engine = None
+        self.is_writer = False
+
+    async def start(self) -> bool:
+        settings = get_settings()
+        if not settings.simulator_enabled:
+            logger.info("simulator disabled by config")
+            return False
+        # Dedicated NullPool engine: the session-level advisory lock must vanish when the
+        # connection is really closed (a pooled connection would keep holding it).
+        lock_engine = create_async_engine(settings.normalized_database_url(), poolclass=NullPool)
+        conn = await lock_engine.connect()
+        await conn.execution_options(isolation_level="AUTOCOMMIT")
+        locked = (
+            await conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": ADVISORY_LOCK_KEY})
+        ).scalar()
+        if not locked:
+            await conn.close()
+            await lock_engine.dispose()
+            logger.warning("another instance holds the simulator advisory lock; serving reads only")
+            return False
+        self._lock_conn = conn
+        self._lock_engine = lock_engine
+        self.is_writer = True
+        await self.game.ensure_match(DEFAULT_MATCH_ID)
+        self._tasks.append(asyncio.create_task(self._loop(), name="simulator-loop"))
+        if self.ai is not None:
+            self._tasks.append(asyncio.create_task(run_commentary_worker(self.ai, self._stop), name="commentary-worker"))
+        logger.info("simulator started (interval=%ss)", self.interval or settings.ball_interval)
+        return True
+
+    async def stop(self) -> None:
+        self._stop.set()
+        for task in self._tasks:
+            task.cancel()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+        self._tasks.clear()
+        if self._lock_conn is not None:
+            try:
+                await self._lock_conn.execute(
+                    text("SELECT pg_advisory_unlock(:k)"), {"k": ADVISORY_LOCK_KEY}
+                )
+            except Exception:
+                pass
+            await self._lock_conn.close()
+            self._lock_conn = None
+        if self._lock_engine is not None:
+            await self._lock_engine.dispose()
+            self._lock_engine = None
+        self.is_writer = False
+
+    async def _loop(self) -> None:
+        settings = get_settings()
+        interval = self.interval or settings.ball_interval
+        next_deadline = time.monotonic()  # first ball immediately on start
+        while not self._stop.is_set():
+            wait = next_deadline - time.monotonic()
+            if wait > 0:
+                try:
+                    await asyncio.wait_for(self._stop.wait(), timeout=wait)
+                    break
+                except asyncio.TimeoutError:
+                    pass
+            # Monotonic deadlines, no extra sleep on innings/cycle transitions.
+            next_deadline += interval
+            if time.monotonic() - next_deadline > interval:
+                next_deadline = time.monotonic() + interval
+            try:
+                await self.game.step(DEFAULT_MATCH_ID)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("simulator step failed")
+                await asyncio.sleep(0.5)
