@@ -41,6 +41,9 @@
 - Upgraded `PredictionHistoryList` in `frontend/src/pages/Profile.tsx` to use `predictionStateInfo()` for crisp distinct states: `Submitted`, `Locked`, `Correct +10`, `Partial +3`, `Incorrect 0`, `Voided`.
 - Upgraded `frontend/src/pages/Leaderboard.tsx`: single cumulative list (no unsupported Overall tab), `"Your position"` summary card when signed in and ranked, restrained top-3 ranked cards (no excessive trophy graphics), loading skeletons, error retry, and honest tie-breaking/scope note.
 - **Verification**: `npm run build` succeeded cleanly (`index-Y3YzBERx.css` 38.21 kB, `index-CvA7P8_J.js` 253.32 kB).
-## Phase 6 — Chat & Ask Assistant (Pending)
+## Phase 6 — Chat & Ask Assistant (Completed)
+- Overhauled `ChatPanel` in `frontend/src/pages/Match.tsx`: compact scrollable container (`h-60` on desktop rail, `h-[min(46dvh,380px)]` on mobile), smart auto-scroll (does not yank reader while scrolled up), `initials()` avatars, aligned message bubbles (`You` right-aligned emerald tint), honest presence (`{count} online` or `Presence unavailable`, never fabricated), distinct moderation/rate-limit notice cards (never styled as user messages), Retry action on 503/network failures, sticky `<textarea>` composer supporting Enter to send and Shift+Enter for newline, `0/200` counter with amber/red thresholds, spinner while moderating, and admin notice.
+- Overhauled `AskSheet` in `frontend/src/pages/Match.tsx`: flex-column `Sheet` with sticky bottom composer safe above mobile keyboard, full session conversation thread, suggested question chips + quick follow-ups, distinct user vs AI bubbles, animated three-dot typing indicator, duplicate-submit ref lock, Enter/Shift+Enter support, per-turn error + Retry button, `Clear` button, optional voice input (hidden if unsupported), and honest source badges (`Verified match data`, `AI-interpreted · SQL stats`, `Unsupported question`).
+- **Verification**: `npm run build` succeeded cleanly (`index-Bw9aHIqU.css` 39.85 kB, `index-kf5SBIo7.js` 261.34 kB).
 ## Phase 7 — Profile & Remaining States (Pending)
 ## Phase 8 — Final Verification (Pending)

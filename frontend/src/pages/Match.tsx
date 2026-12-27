@@ -751,171 +751,301 @@ function PredictPanel() {
 
 /* ------------------------------------------------------------------ chat */
 function ChatPanel({ compact = false }: { compact?: boolean }) {
-  const { matchId, state, appendChat } = useMatch();
+  const { matchId, state, status, appendChat } = useMatch();
   const { user } = useAuth();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ kind: 'blocked' | 'unavailable' | 'rate' | 'auth' | 'other'; message: string; retryText?: string } | null>(null);
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
+  const [nearBottom, setNearBottom] = useState(true);
   const remaining = useRetryCountdown(retryUntil, () => {
     setRetryUntil(null);
-    setError(null);
+    setError((prev) => (prev?.kind === 'rate' ? null : prev));
   });
   const listRef = useRef<HTMLDivElement>(null);
+  const submittingRef = useRef(false);
+  const forceScrollRef = useRef(false);
+
+  const handleScroll = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setNearBottom(distance < 72);
+  }, []);
 
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [state.chat.length]);
+    if (!el) return;
+    if (nearBottom || forceScrollRef.current) {
+      el.scrollTop = el.scrollHeight;
+      forceScrollRef.current = false;
+    }
+  }, [state.chat.length, nearBottom]);
 
-  async function submit(e?: FormEvent) {
-    e?.preventDefault();
-    const trimmed = text.trim();
-    if (!trimmed || busy || !user) return;
+  async function sendMessage(rawValue: string) {
+    const trimmed = rawValue.trim();
+    if (!trimmed || submittingRef.current || !user || user.role !== 'fan' || remaining > 0) return;
     if (trimmed.length > 200) {
-      setError('Message must be 1 to 200 characters.');
+      setError({ kind: 'blocked', message: 'Message must be 1 to 200 characters.' });
       return;
     }
+    submittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
       const res = await apiClient.postChat(matchId, trimmed);
+      forceScrollRef.current = true;
       appendChat({ id: res.id, name: res.name, text: res.text, at: res.at, user_id: res.user_id });
       setText('');
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 429) {
-          setError('Too many messages.');
+          setError({ kind: 'rate', message: 'Rate limit reached (5 attempts per 10 seconds).' });
           setRetryUntil(Date.now() + (err.retryAfter ?? 10) * 1000);
+        } else if (err.status === 503) {
+          setError({
+            kind: 'unavailable',
+            message: err.message || 'Chat moderation is temporarily unavailable. Please try again soon.',
+            retryText: trimmed,
+          });
+        } else if (err.status === 422) {
+          setError({
+            kind: 'blocked',
+            message: err.message || 'Message blocked by moderation. Keep chat friendly.',
+          });
         } else if (err.status === 401) {
-          setError('Session expired. Log in again to chat.');
+          setError({ kind: 'auth', message: 'Session expired. Log in again to chat.' });
         } else {
-          setError(err.message);
+          setError({ kind: 'other', message: err.message, retryText: trimmed });
         }
       } else {
-        setError('Could not send your message. Try again.');
+        setError({ kind: 'other', message: 'Could not send your message. Check your connection.', retryText: trimmed });
       }
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }
 
+  function submit(e?: FormEvent) {
+    e?.preventDefault();
+    void sendMessage(text);
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void sendMessage(text);
+    }
+  }
+
+  const noticeTone =
+    error?.kind === 'unavailable' || error?.kind === 'rate'
+      ? 'border-warn/35 bg-warnbg text-warn'
+      : 'border-wicket/35 bg-wicketbg/60 text-[#FFB4B6]';
+
   return (
-    <div className="card flex flex-col p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold">Fan Chat</h2>
-        {state.online !== null && (
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
+    <section className="card flex flex-col overflow-hidden" aria-label="Fan Chat">
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5 sm:px-4">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-bold text-fg">Fan Chat</h2>
+          <span className="rounded-md border border-line bg-card2 px-1.5 py-0.5 text-[10px] font-medium text-muted">
+            Moderated
+          </span>
+        </div>
+        {state.online !== null ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted tnum" aria-live="polite">
             <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
             {state.online} online
+          </span>
+        ) : (
+          <span className="text-[11px] text-muted">
+            {status === 'offline' ? 'Offline' : 'Presence unavailable'}
           </span>
         )}
       </div>
 
+      {/* Scrollable message list */}
       <div
         ref={listRef}
-        className={`mt-3 space-y-2.5 overflow-y-auto rounded-xl border border-line bg-card2 p-3 ${compact ? 'h-56' : 'max-h-80 min-h-[180px]'}`}
+        onScroll={handleScroll}
+        className={`flex-1 space-y-2.5 overflow-y-auto bg-card2/70 p-3 ${
+          compact ? 'h-60 max-h-64' : 'h-[min(46dvh,380px)] min-h-[190px]'
+        }`}
         aria-label="Chat messages"
         role="log"
+        aria-live="polite"
       >
         {state.chat.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted">No messages yet. Say hello.</p>
+          <div className="flex h-full min-h-[140px] flex-col items-center justify-center px-4 text-center">
+            <p className="text-sm font-medium text-fg">No messages yet</p>
+            <p className="mt-1 max-w-[240px] text-xs text-muted">
+              Start the match conversation. Messages are checked by moderation before posting.
+            </p>
+          </div>
         ) : (
-          state.chat.map((m: ChatMessage) => (
-            <div key={m.id} className={`flex gap-2.5 ${m.user_id && m.user_id === user?.id ? 'justify-end' : ''}`}>
-              {!(m.user_id && m.user_id === user?.id) && (
-                <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#1B2E28] text-[10px] font-bold text-accent">
-                  {m.name.slice(0, 2).toUpperCase()}
-                </span>
-              )}
-              <div className={`max-w-[80%] rounded-2xl px-3 py-2 ${m.user_id && m.user_id === user?.id ? 'bg-accent/15' : 'bg-[#152520]'}`}>
-                <div className="flex items-center gap-2 text-[11px] text-muted">
-                  <span className="font-semibold text-fg/90">{m.name}</span>
-                  <span className="tnum">{formatTime(m.at)}</span>
+          state.chat.map((m: ChatMessage) => {
+            const isOwn = Boolean(user && m.user_id && m.user_id === user.id);
+            return (
+              <div key={m.id} className={`flex items-end gap-2 ${isOwn ? 'justify-end' : 'justify-start'}`}>
+                {!isOwn && (
+                  <span
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-elevated text-[10px] font-bold text-fg"
+                    aria-hidden="true"
+                  >
+                    {initials(m.name)}
+                  </span>
+                )}
+                <div
+                  className={`max-w-[82%] rounded-2xl border px-3 py-2 ${
+                    isOwn
+                      ? 'rounded-br-md border-accent/30 bg-accent/12 text-fg'
+                      : 'rounded-bl-md border-line bg-elevated text-fg'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3 text-[10px]">
+                    <span className={`truncate font-semibold ${isOwn ? 'text-accent' : 'text-fg/85'}`}>
+                      {isOwn ? 'You' : m.name}
+                    </span>
+                    <span className="shrink-0 text-muted tnum">{formatTime(m.at)}</span>
+                  </div>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-snug text-fg/95">
+                    {m.text}
+                  </p>
                 </div>
-                <p className="mt-0.5 break-words text-sm">{m.text}</p>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      {!user ? (
-        <div className="mt-3">
-          <LoginGate message="Log in to join the chat." />
-        </div>
-      ) : (
-        <form className="mt-3" onSubmit={submit}>
-          <div className="flex items-center gap-2">
-            <input
-              className="input flex-1"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              maxLength={200}
-              placeholder="Type a message…"
-              aria-label="Chat message"
-              autoComplete="off"
-              disabled={busy || remaining > 0}
-            />
-            <button
-              type="submit"
-              className="btn-primary !min-w-[44px] !px-3"
-              disabled={busy || remaining > 0 || text.trim().length === 0}
-              aria-label="Send message"
-            >
-              {busy ? (
-                '…'
-              ) : (
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                  <path d="M4 12l16-8-6 16-3-6-7-2z" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              )}
-            </button>
-          </div>
-          <div className="mt-1 flex items-center justify-between text-[11px]">
-            <span className="text-muted">
-              {remaining > 0
-                ? `Too many messages. Try again in ${remaining}s.`
-                : 'Keep it friendly. Messages are moderated.'}
-            </span>
-            <span className="tnum text-muted" aria-live="polite">
-              {text.length}/200
-            </span>
-          </div>
-          {error && (
-            <p className="mt-1 text-xs text-[#FFB4B6]" role="alert">
-              {error}
-            </p>
-          )}
-        </form>
-      )}
-    </div>
+      {/* Sticky composer footer */}
+      <div className="sticky bottom-0 border-t border-line bg-card p-3">
+        {!user ? (
+          <LoginGate message="Log in to join the live fan chat." />
+        ) : user.role === 'admin' ? (
+          <p className="rounded-xl border border-line bg-card2 px-3 py-2.5 text-center text-xs text-muted">
+            Fan Chat posting requires a fan account. You are signed in as an admin.
+          </p>
+        ) : (
+          <form onSubmit={submit} className="space-y-2">
+            {error && (
+              <div
+                role="alert"
+                className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${noticeTone}`}
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold">
+                    {error.kind === 'unavailable'
+                      ? 'Moderation notice: '
+                      : error.kind === 'blocked'
+                        ? 'Not sent: '
+                        : ''}
+                  </span>
+                  {error.message}
+                  {error.kind === 'rate' && remaining > 0 && (
+                    <span className="ml-1 font-semibold tnum">Retry in {remaining}s.</span>
+                  )}
+                </div>
+                {error.retryText && !busy && remaining === 0 && (
+                  <button
+                    type="button"
+                    className="!min-h-[30px] shrink-0 rounded-lg border border-current/35 px-2.5 text-[11px] font-semibold hover:bg-white/5"
+                    onClick={() => void sendMessage(error.retryText!)}
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2">
+              <textarea
+                rows={1}
+                className="input max-h-24 flex-1 resize-none py-2.5 text-sm leading-snug"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                maxLength={200}
+                placeholder="Type a message… (Enter to send)"
+                aria-label="Chat message"
+                autoComplete="off"
+                disabled={busy || remaining > 0}
+              />
+              <button
+                type="submit"
+                className="btn-primary !min-w-[44px] shrink-0 !px-3"
+                disabled={busy || remaining > 0 || text.trim().length === 0 || text.length > 200}
+                aria-label={busy ? 'Checking message' : 'Send message'}
+              >
+                {busy ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#05160E]/30 border-t-[#05160E]" aria-hidden="true" />
+                ) : (
+                  <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                    <path d="M4 12l16-8-6 16-3-6-7-2z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+              <span>
+                {busy
+                  ? 'Checking message with moderation…'
+                  : remaining > 0
+                    ? `Cooldown active · ${remaining}s remaining`
+                    : 'Shift+Enter for new line · 5 msgs / 10s'}
+              </span>
+              <span
+                className={`shrink-0 tnum ${
+                  text.length >= 200 ? 'font-semibold text-wicket' : text.length >= 175 ? 'text-warn' : ''
+                }`}
+                aria-live="polite"
+              >
+                {text.length}/200
+              </span>
+            </div>
+          </form>
+        )}
+      </div>
+    </section>
   );
 }
 
 /* ------------------------------------------------------------------- ask */
 const SUGGESTED_QUESTIONS = [
-  "What's the score?",
   'Who is the top scorer?',
-  'What is the required rate?',
-  'How many sixes?',
-  'Last over?',
+  'What is the current run rate?',
+  'How many sixes have been hit?',
+  'What happened in the last over?',
+  'Who has taken the most wickets?',
+  'What is the required run rate?',
 ];
+
+interface AskTurn {
+  id: string;
+  question: string;
+  answer?: string;
+  supported?: boolean;
+  intent?: string;
+  source?: 'verified_sql' | 'intent_llm' | 'unsupported';
+  error?: string;
+  pending?: boolean;
+}
 
 function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { matchId } = useMatch();
   const { user } = useAuth();
   const [question, setQuestion] = useState('');
-  const [answer, setAnswer] = useState<string | null>(null);
+  const [turns, setTurns] = useState<AskTurn[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const [listening, setListening] = useState(false);
-  const remaining = useRetryCountdown(retryUntil, () => {
-    setRetryUntil(null);
-    setError(null);
-  });
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const remaining = useRetryCountdown(retryUntil, () => setRetryUntil(null));
   const recognitionRef = useRef<any>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const submittingRef = useRef(false);
 
   const speechSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -933,29 +1063,68 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     };
   }, []);
 
-  async function ask(q: string) {
-    const trimmed = q.trim();
-    if (!trimmed || busy || !user) return;
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [turns.length, busy, open]);
+
+  async function ask(rawQ: string, retryTurnId?: string) {
+    const trimmed = rawQ.trim();
+    if (!trimmed || submittingRef.current || !user || user.role !== 'fan' || remaining > 0) return;
+    if (trimmed.length > 300) return;
+    submittingRef.current = true;
     setBusy(true);
-    setError(null);
+    setVoiceError(null);
+    const id = retryTurnId || `ask-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    if (retryTurnId) {
+      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, pending: true, error: undefined } : t)));
+    } else {
+      setTurns((prev) => [...prev, { id, question: trimmed, pending: true }]);
+      setQuestion('');
+    }
+
     try {
-      const res = await apiClient.ask(matchId, trimmed);
-      setAnswer(res.answer);
+      const res = await apiClient.askDetailed(matchId, trimmed);
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                pending: false,
+                answer: res.answer,
+                supported: res.supported,
+                intent: res.intent,
+                source: res.source,
+                error: undefined,
+              }
+            : t,
+        ),
+      );
     } catch (err) {
+      let message = 'Could not get an answer. Try again.';
       if (err instanceof ApiError) {
         if (err.status === 429) {
-          setError('Too many questions.');
-          setRetryUntil(Date.now() + (err.retryAfter ?? 60) * 1000);
+          const secs = err.retryAfter ?? 60;
+          message = `Question limit reached (10/min). Try again in ${secs}s.`;
+          setRetryUntil(Date.now() + secs * 1000);
         } else if (err.status === 401) {
-          setError('Session expired. Log in again to ask.');
+          message = 'Session expired. Log in again to ask.';
         } else {
-          setError(err.message);
+          message = err.message;
         }
-      } else {
-        setError('Could not get an answer. Try again.');
       }
+      setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, pending: false, error: message } : t)));
     } finally {
+      submittingRef.current = false;
       setBusy(false);
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void ask(question);
     }
   }
 
@@ -986,10 +1155,11 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     rec.onend = () => setListening(false);
     rec.onerror = () => {
       setListening(false);
-      setError('Voice input failed. Type your question instead.');
+      setVoiceError('Voice input failed. Type your question instead.');
     };
     recognitionRef.current = rec;
     setListening(true);
+    setVoiceError(null);
     try {
       rec.start();
     } catch {
@@ -998,81 +1168,220 @@ function AskSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="Ask the Match">
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Ask the Match"
+      subtitle="Answers computed from live database stats · AI only interprets phrasing"
+      flush
+    >
       {!user ? (
-        <LoginGate message="Log in to ask questions about the match." />
+        <div className="p-4">
+          <LoginGate message="Log in to ask questions about the live match." />
+        </div>
       ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTED_QUESTIONS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                className="rounded-full border border-line bg-card2 px-3 py-1.5 text-xs text-fg hover:border-accent/50"
-                onClick={() => {
-                  setQuestion(q);
-                  setAnswer(null);
-                  void ask(q);
-                }}
-                disabled={busy}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void ask(question);
-            }}
-          >
-            <input
-              className="input flex-1"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              maxLength={300}
-              placeholder="Ask about the score, players, overs…"
-              aria-label="Your question"
-              disabled={busy || remaining > 0}
-            />
-            {speechSupported && (
-              <button
-                type="button"
-                className={`btn-ghost !px-3 ${listening ? 'border-accent text-accent' : ''}`}
-                onClick={toggleVoice}
-                aria-label={listening ? 'Stop voice input' : 'Ask by voice'}
-                aria-pressed={listening}
-              >
-                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <rect x="9" y="3" width="6" height="11" rx="3" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" strokeLinecap="round" />
-                </svg>
-              </button>
-            )}
-            <button type="submit" className="btn-primary !px-4" disabled={busy || remaining > 0 || question.trim().length === 0}>
-              {busy ? '…' : 'Ask'}
-            </button>
-          </form>
-          {remaining > 0 && <p className="text-xs text-[#F2C14E]">Limit reached. Try again in {remaining}s.</p>}
-          {error && (
-            <p className="text-xs text-[#FFB4B6]" role="alert">
-              {error}
-            </p>
-          )}
-          {answer && (
-            <div className="rounded-xl border border-ai/30 bg-aibg/60 p-3.5" role="status" aria-live="polite">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#C4B5FD]">
-                <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-                  <path d="M12 2l1.8 5.7L19.5 9l-5.7 1.8L12 16.5l-1.8-5.7L4.5 9l5.7-1.3L12 2z" />
-                </svg>
-                Match answer
+        <div className="flex min-h-0 flex-1 flex-col">
+          {/* Conversation thread */}
+          <div ref={listRef} className="min-h-[200px] flex-1 space-y-3 overflow-y-auto p-4">
+            {turns.length === 0 ? (
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-ai/30 bg-aibg/50 p-3.5 text-sm leading-relaxed text-fg/90">
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-aitext">
+                    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2l1.8 5.7L19.5 9l-5.7 1.8L12 16.5l-1.8-5.7L4.5 9l5.7-1.3L12 2z" />
+                    </svg>
+                    Match Assistant
+                  </div>
+                  Ask about the score, run rate, required rate, top scorer, top wicket taker, sixes, fours, last over, or any player’s live stats.
+                </div>
+                <div>
+                  <p className="section-label mb-2">Suggested questions</p>
+                  <div className="flex flex-wrap gap-2">
+                    {SUGGESTED_QUESTIONS.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        className="!min-h-[38px] rounded-full border border-line bg-card2 px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-ai/45 hover:bg-aibg/40 disabled:opacity-50"
+                        onClick={() => void ask(q)}
+                        disabled={busy || remaining > 0 || user.role === 'admin'}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <p className="mt-1.5 text-sm leading-relaxed">{answer}</p>
-              <p className="mt-2 text-[10px] text-muted">Numbers come from live match data, not from the AI model.</p>
-            </div>
-          )}
-          <p className="text-[11px] text-muted">10 questions per minute. Answers use the current innings only.</p>
+            ) : (
+              <>
+                {turns.map((turn) => (
+                  <div key={turn.id} className="space-y-2 animate-fade-up">
+                    {/* User bubble */}
+                    <div className="flex justify-end">
+                      <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/30 bg-accent/12 px-3.5 py-2 text-sm text-fg">
+                        {turn.question}
+                      </div>
+                    </div>
+
+                    {/* Assistant bubble */}
+                    <div className="flex items-start gap-2">
+                      <span
+                        className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-ai/35 bg-aibg text-aitext"
+                        aria-hidden="true"
+                      >
+                        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor">
+                          <path d="M12 2l1.8 5.7L19.5 9l-5.7 1.8L12 16.5l-1.8-5.7L4.5 9l5.7-1.3L12 2z" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0 max-w-[88%] rounded-2xl rounded-bl-md border border-ai/30 bg-aibg/55 px-3.5 py-2.5 text-sm">
+                        {turn.pending ? (
+                          <div className="flex items-center gap-1.5 py-1" role="status" aria-label="Checking match data">
+                            <span className="h-1.5 w-1.5 animate-dot-bounce rounded-full bg-aitext" />
+                            <span className="h-1.5 w-1.5 animate-dot-bounce rounded-full bg-aitext [animation-delay:140ms]" />
+                            <span className="h-1.5 w-1.5 animate-dot-bounce rounded-full bg-aitext [animation-delay:280ms]" />
+                            <span className="ml-1 text-xs text-muted">Checking live stats…</span>
+                          </div>
+                        ) : turn.error ? (
+                          <div className="space-y-2" role="alert">
+                            <p className="text-xs text-[#FFB4B6]">{turn.error}</p>
+                            {remaining === 0 && (
+                              <button
+                                type="button"
+                                className="!min-h-[32px] rounded-lg border border-wicket/35 bg-wicketbg/50 px-2.5 text-xs font-semibold text-fg hover:bg-wicketbg"
+                                onClick={() => void ask(turn.question, turn.id)}
+                                disabled={busy}
+                              >
+                                Retry question
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                              {turn.source === 'verified_sql' && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                                  Verified match data
+                                </span>
+                              )}
+                              {turn.source === 'intent_llm' && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-ai/35 bg-ai/15 px-2 py-0.5 text-[10px] font-semibold text-aitext">
+                                  AI-interpreted · SQL stats
+                                </span>
+                              )}
+                              {turn.supported === false && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-line2 bg-card px-2 py-0.5 text-[10px] font-semibold text-muted">
+                                  Unsupported question
+                                </span>
+                              )}
+                            </div>
+                            <p className="leading-relaxed text-fg/95" aria-live="polite">
+                              {turn.answer}
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {/* Compact quick follow-ups */}
+                {!busy && (
+                  <div className="pt-1">
+                    <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                      {SUGGESTED_QUESTIONS.slice(0, 4).map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          className="!min-h-[34px] shrink-0 whitespace-nowrap rounded-full border border-line bg-card2 px-2.5 text-[11px] text-muted transition-colors hover:border-ai/40 hover:text-fg"
+                          onClick={() => void ask(q)}
+                          disabled={remaining > 0}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Sticky composer */}
+          <div className="shrink-0 border-t border-line bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {user.role === 'admin' ? (
+              <p className="rounded-xl border border-line bg-card2 px-3 py-2.5 text-center text-xs text-muted">
+                Ask the Match requires a fan account. You are signed in as an admin.
+              </p>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void ask(question);
+                }}
+                className="space-y-1.5"
+              >
+                {voiceError && (
+                  <p className="text-xs text-[#FFB4B6]" role="alert">
+                    {voiceError}
+                  </p>
+                )}
+                <div className="flex items-end gap-2">
+                  <textarea
+                    rows={1}
+                    className="input max-h-24 flex-1 resize-none py-2.5 text-sm leading-snug"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    maxLength={300}
+                    placeholder="Ask about score, players, overs…"
+                    aria-label="Your question"
+                    disabled={busy || remaining > 0}
+                  />
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      className={`btn-ghost !min-w-[44px] shrink-0 !px-2.5 ${listening ? 'border-ai text-aitext' : ''}`}
+                      onClick={toggleVoice}
+                      aria-label={listening ? 'Stop voice input' : 'Ask by voice'}
+                      aria-pressed={listening}
+                    >
+                      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                        <rect x="9" y="3" width="6" height="11" rx="3" />
+                        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" strokeLinecap="round" />
+                      </svg>
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn-primary !min-w-[44px] shrink-0 !px-3.5"
+                    disabled={busy || remaining > 0 || question.trim().length === 0}
+                    aria-label="Send question"
+                  >
+                    {busy ? (
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#05160E]/30 border-t-[#05160E]" aria-hidden="true" />
+                    ) : (
+                      'Ask'
+                    )}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                  <span>
+                    {remaining > 0
+                      ? `Limit reached · retry in ${remaining}s`
+                      : 'Enter to send · Shift+Enter for new line'}
+                  </span>
+                  {turns.length > 0 && (
+                    <button
+                      type="button"
+                      className="!min-h-[28px] text-[11px] font-medium text-muted hover:text-fg"
+                      onClick={() => setTurns([])}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
     </Sheet>
