@@ -37,6 +37,16 @@ class Simulator:
         if not settings.simulator_enabled:
             logger.info("simulator disabled by config")
             return False
+        acquired = await self._try_acquire_and_launch()
+        if not acquired:
+            logger.warning(
+                "another instance holds the simulator advisory lock; serving reads and retrying every 10s"
+            )
+            self._tasks.append(asyncio.create_task(self._lock_retry_loop(), name="sim-lock-retry"))
+        return acquired
+
+    async def _try_acquire_and_launch(self) -> bool:
+        settings = get_settings()
         lock_engine = create_async_engine(settings.normalized_database_url(), poolclass=NullPool)
         conn = await lock_engine.connect()
         await conn.execution_options(isolation_level="AUTOCOMMIT")
@@ -46,7 +56,6 @@ class Simulator:
         if not locked:
             await conn.close()
             await lock_engine.dispose()
-            logger.warning("another instance holds the simulator advisory lock; serving reads only")
             return False
         self._lock_conn = conn
         self._lock_engine = lock_engine
@@ -77,6 +86,22 @@ class Simulator:
             interval,
         )
         return True
+
+    async def _lock_retry_loop(self) -> None:
+        while not self._stop.is_set() and not self.is_writer:
+            try:
+                await asyncio.wait_for(self._stop.wait(), timeout=10.0)
+                return
+            except asyncio.TimeoutError:
+                pass
+            try:
+                if await self._try_acquire_and_launch():
+                    logger.info("acquired simulator advisory lock on retry")
+                    return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("simulator advisory lock retry failed")
 
     async def stop(self) -> None:
         self._stop.set()

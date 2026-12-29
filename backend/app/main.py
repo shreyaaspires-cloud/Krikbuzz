@@ -65,15 +65,24 @@ def create_app() -> FastAPI:
     install_error_handlers(app)
 
     settings = get_settings()
-    if settings.cors_origin_list:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_origin_list,
-            allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
-            allow_headers=["Authorization", "Content-Type"],
-            expose_headers=["Retry-After", "X-Ask-Supported", "X-Ask-Intent", "X-Ask-Source"],
-        )
+    origins = list(settings.cors_origin_list)
+    if "https://krikbuzz-zeta-three.vercel.app" not in origins:
+        origins.append("https://krikbuzz-zeta-three.vercel.app")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=[
+            "Retry-After",
+            "X-Ask-Supported",
+            "X-Ask-Intent",
+            "X-Ask-Source",
+            "X-Ask-Player",
+            "X-KB-Cached-At",
+        ],
+    )
     app.add_middleware(GZipMiddleware, minimum_size=500)
 
     app.include_router(router)

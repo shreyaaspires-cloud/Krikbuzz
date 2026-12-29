@@ -15,7 +15,7 @@ import type {
   User,
 } from './types';
 
-const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+export const API_BASE = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
 let authToken: string | null = null;
 
@@ -83,15 +83,15 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 }
 
 export function wsUrlFor(matchId: string, since: number): string {
-  let base = import.meta.env.VITE_WS_URL || '';
-  if (!base && import.meta.env.VITE_API_URL) {
-    base = import.meta.env.VITE_API_URL.replace(/^http/i, 'ws');
+  let base = (import.meta.env.VITE_WS_URL || '').trim();
+  if (!base && API_BASE) {
+    base = API_BASE.replace(/^http/i, 'ws');
   }
   if (!base) {
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
     base = `${proto}://${window.location.host}`;
   }
-  base = base.replace(/\/$/, '');
+  base = base.replace(/\/+$/, '');
   return `${base}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}`;
 }
 

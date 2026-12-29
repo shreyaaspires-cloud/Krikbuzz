@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, apiClient } from '../api';
+import { API_BASE, ApiError, apiClient } from '../api';
 import { useAuth } from '../auth';
 import {
   BallChip,
@@ -379,7 +379,7 @@ function ScorecardPanel() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/matches/${encodeURIComponent(matchId)}/scorecard`, { headers: { Accept: 'application/json' } })
+    fetch(`${API_BASE}/api/matches/${encodeURIComponent(matchId)}/scorecard`, { headers: { Accept: 'application/json' } })
       .then(async (res) => {
         const cachedAt = res.headers.get('X-KB-Cached-At');
         if (!res.ok) throw new Error(`Could not load scorecard (${res.status})`);

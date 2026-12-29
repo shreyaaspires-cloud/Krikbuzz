@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     ai_provider_cooldown_seconds: float = 15.0
     ai_commentary_max_attempts: int = 3
     simulator_enabled: bool = True
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
     frontend_dist: str | None = None
     log_level: str = "INFO"
 
